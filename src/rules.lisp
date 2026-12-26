@@ -31,6 +31,11 @@
 ;;;   (:let-go H) H cannot take the drag that holds the pointer any more
 ;;;   (:intent RANK ACTION H), the lowest rank is performed; (:cursor-shape SHAPE)
 
+;;; Text input:
+;;;   (:composing H) an input method composes in the field H: every key is the input method's
+;;;   (:edit-what WHAT H) which edit the key is when the intent is :EDIT, from the facts
+;;;     (:edit-binding KIND CHORD WHAT); none for a key that only gives a character
+
 (defparameter +focus-kinds+
   '(:button :submit-button :link :checkbox :switch :radio-group :slider :text-input
     :textarea :number-input :date-input :select-input :combobox :details :tabs :table
@@ -116,6 +121,55 @@
     ((:textarea) ("ArrowDown") :caret-down))
   "Rank 20.")
 
+(defparameter +text-bindings+
+  '(;; (KINDS CHORDS ACTION): what moves the caret of a text field further than a key alone
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     ("Ctrl+ArrowLeft") :word-left)
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     ("Ctrl+ArrowRight") :word-right)
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     ("Ctrl+Shift+ArrowLeft") :extend-word-left)
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     ("Ctrl+Shift+ArrowRight") :extend-word-right)
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     ("Ctrl+Home") :text-first)
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     ("Ctrl+End") :text-last)
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     ("Ctrl+Shift+Home") :extend-text-first)
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     ("Ctrl+Shift+End") :extend-text-last)
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     ("Ctrl+Insert") :copy)
+    ((:textarea) ("Shift+ArrowUp") :extend-up)
+    ((:textarea) ("Shift+ArrowDown") :extend-down)
+    ((:textarea) ("PageUp") :caret-page-up)
+    ((:textarea) ("PageDown") :caret-page-down)
+    ((:textarea) ("Shift+PageUp") :extend-page-up)
+    ((:textarea) ("Shift+PageDown") :extend-page-down)
+    ;; and what changes the text; a date is not typed
+    ((:text-input :textarea :number-input :combobox :file-chooser)
+     ("Ctrl+x" "Shift+Delete") :cut)
+    ((:text-input :textarea :number-input :combobox :file-chooser)
+     ("Ctrl+v" "Shift+Insert") :paste)
+    ((:text-input :textarea :number-input :combobox :file-chooser) ("Ctrl+z") :undo)
+    ((:text-input :textarea :number-input :combobox :file-chooser)
+     ("Ctrl+y" "Ctrl+Shift+z") :redo))
+  "Rank 20.")
+
+(defparameter +edit-bindings+
+  '(;; (KINDS CHORDS WHAT): which edit the intent :EDIT is
+    ((:text-input :textarea :number-input :combobox :file-chooser)
+     ("Backspace" "Shift+Backspace") :delete-back)
+    ((:text-input :textarea :number-input :combobox :file-chooser)
+     ("Delete") :delete-forward)
+    ((:text-input :textarea :number-input :combobox :file-chooser)
+     ("Ctrl+Backspace") :delete-word-back)
+    ((:text-input :textarea :number-input :combobox :file-chooser)
+     ("Ctrl+Delete") :delete-word-forward)
+    ((:textarea) ("Enter" "Shift+Enter") :line-break))
+  "The second answer to a key whose intent is :EDIT.")
+
 (defparameter +list-bindings+
   '(((:select-input :combobox) ("ArrowDown") :option-next)
     ((:select-input :combobox) ("ArrowUp") :option-previous)
@@ -191,7 +245,7 @@
 
 (defparameter +change-actions+
   '(:check :option-next :option-previous :open-list :choose-option :step-up :step-down
-    :value-first :value-last :grab :edit)
+    :value-first :value-last :grab :edit :cut :paste :undo :redo)
   "What a read-only field does not do. The caret, the selection and the focus stay.")
 
 (defparameter +row-actions+ '(:select :activate :choose-option :toggle-row :expand)
@@ -265,7 +319,11 @@
     (logic:rule (:in-window ?w ?h) :- (:in-window ?w ?p) (:child ?p ?h))
     (logic:rule (:elsewhere ?h) :- (:in-window ?w ?h) (not (:current ?w)))
     (logic:rule (:live ?h) :- (:reachable ?h) (not (:hidden ?h)) (not (:off ?h)))
+    (logic:rule (:edit-what ?w ?h)
+                :- (:key ?c) (:focus ?h) (:node ?h ?k) (:edit-binding ?k ?c ?w)
+                (not (:refused :edit ?h)))
     (logic:rule (:typing 1) :- (:plain 1) (:focus ?h) (:node ?h ?k) (:text-kind ?k))
+    (logic:rule (:typing 1) :- (:edit-what ?w ?h))
     (logic:rule (:row-off ?h) :- (:cursor-off ?h) (:key ?c))
     (logic:rule (:row-off ?h) :- (:pointed-off ?h))
     (logic:rule (:refused ?a ?h) :- (:read-only ?h) (:change-action ?a))
@@ -279,7 +337,8 @@
   "What the facts say about the tree.")
 
 (defparameter +intents+
-  '((logic:rule (:intent 10 :release ?h) :- (:key "Escape") (:captured ?h ?p))
+  '((logic:rule (:intent 5 :input-method ?h) :- (:key ?c) (:composing ?h))
+    (logic:rule (:intent 10 :release ?h) :- (:key "Escape") (:captured ?h ?p))
     ;; along a menu bar while one of its menus is open
     (logic:rule (:in-bar ?m) :- (:node ?b :menu-bar) (:child ?b ?m))
     (logic:rule (:intent 14 :open-menu ?m)
@@ -367,6 +426,8 @@
    (loop for action in +change-actions+ collect `(logic:rule (:change-action ,action)))
    (loop for action in +row-actions+ collect `(logic:rule (:row-action ,action)))
    (table-rules :binding +bindings+)
+   (table-rules :binding +text-bindings+)
+   (table-rules :edit-binding +edit-bindings+)
    (table-rules :list-binding +list-bindings+)
    (table-rules :surface-binding +surface-bindings+)
    (table-rules :cursor +cursors+)
