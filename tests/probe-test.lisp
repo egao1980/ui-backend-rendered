@@ -41,17 +41,35 @@
   (let ((node (find (first key-path) snapshot :key #'second :test #'equal)))
     (if (and node (rest key-path)) (find-in (fourth node) (rest key-path)) node)))
 
-(defun gallery-check-p (run check)
-  "CHECK of GALLERY-CHECKS against this backend's own tree."
+(defun gallery-check-p (snapshot live-p check)
+  "CHECK of GALLERY-CHECKS against SNAPSHOT, the tree of a run that is live or not."
   (destructuring-bind (kind &rest arguments) check
-    (let ((node (and (consp (first arguments))
-                     (find-in (core:rendered-snapshot run) (first arguments)))))
+    (let ((node (and (consp (first arguments)) (find-in snapshot (first arguments)))))
       (ecase kind
         (:prop (and node (equal (cdr (assoc (second arguments) (third node)))
                                 (third arguments))))
         (:children (and node (equal (mapcar #'second (fourth node)) (second arguments))))
         (:absent (null node))
-        (:quit-p (eq (not (ui:ui-run-live-p run)) (first arguments)))))))
+        (:quit-p (eq (not live-p) (first arguments)))))))
+
+;;; Approved by the owner on 2026-12-26 ("Yes, until UI6", cl-stack#1241): the program :WINDOWS
+;;; has two checks that no backend without a tray can meet. As long as this backend refuses
+;;; UI:TRAY they must have the headless reference's answer (it refuses the same nodes) instead of
+;;; holding. Every other check must hold, and so must these two once the tray is accepted.
+(defparameter +checks-that-need-the-tray+
+  '((:windows (:prop ("main" "status") :string "size=(800 600) focus=T files=2 answer=NO"))
+    (:windows (:prop ("tray") :tooltip "Gallery"))))
+
+(defun gallery-check-met-p (name check run reference)
+  "Does CHECK of the program NAME hold on RUN, or is it one that needs the refused tray and has
+REFERENCE's answer?"
+  (flet ((answer (snapshot of)
+           (and (gallery-check-p snapshot (ui:ui-run-live-p of) check) t)))
+    (let ((holds (answer (core:rendered-snapshot run) run)))
+      (if (and (member (list name check) +checks-that-need-the-tray+ :test #'equal)
+               (not (ui:backend-supports-p (ui:ui-run-backend run) 'ui:tray)))
+          (eq holds (answer (headless:ui-snapshot reference) reference))
+          holds))))
 
 (defun probe-names ()
   (append (gallery:gallery-names :all t) '(:vocabulary :selection)))
@@ -83,9 +101,9 @@
                      do (script-step run step nil)
                         (script-step reference step t)
                         (compare (format nil "after step ~D ~S" i step))))
-             (ok (every (lambda (check) (gallery-check-p run check))
-                        (gallery:gallery-checks name))
-                 "the gallery's own checks hold")
+             (dolist (check (gallery:gallery-checks name))
+               (ok (gallery-check-met-p name check run reference)
+                   (format nil "the gallery's own check holds: ~S" check)))
              (when all-same (incf programs-ok)))))))
     (values programs programs-ok commits commits-ok)))
 

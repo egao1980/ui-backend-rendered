@@ -16,7 +16,7 @@
                (canvas:column "Age" #'second :name "age"))
          (append options '(:key "people"))))
 
-(defun a-button () (ui:button "Go" :on-click :go :key "x"))
+(defun a-button (&optional (key "x")) (ui:button "Go" :on-click :go :key key))
 (defun a-link () (ui:link "Docs" :on-click :docs :key "x"))
 (defun a-checkbox ()
   (ui:checkbox "n" :label "News" :initial-checked nil :on-change :news :key "x"))
@@ -131,7 +131,7 @@
             "released somewhere else")))))
 
 (deftest an-open-list
-  (let ((run (start (window-of (a-select) (a-button)))))
+  (let ((run (start (window-of (a-select) (a-button "y")))))
     (click run (of '("x")) :part :arrow)
     (ok (core:rendered-rectangle run (of '("x")) :list) "open")
     (ok (shows-p run "Blue"))
