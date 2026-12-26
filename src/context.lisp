@@ -17,8 +17,14 @@
    (looks :initform (make-hash-table :test 'equal) :reader context-looks
           :documentation "(COMPONENT VARIANT . STATES) -> the resolved style, see LOOK.")
    (kept :initform (list (make-hash-table :test 'eq) (make-hash-table :test 'eq))
-         :accessor context-kept
-         :documentation "What was measured once for a value of a program, see KEPT."))
+     :accessor context-kept
+     :documentation "What was measured once for a value of a program, see KEPT.")
+   (texts :initform (make-hash-table :test 'eq) :accessor context-texts
+          :documentation "The text of a field -> ((KEY . PLACES)...), see TEXT-PLACES.")
+   (paragraphs :initform '() :accessor context-paragraphs
+               :documentation "(KEY . table of paragraphs)..., see PARAGRAPH-TABLE.")
+   (laid-out :initform 0 :accessor context-laid-out
+             :documentation "The texts and paragraphs laid out since the last KEEP-TEXTS."))
   (:documentation "What a widget is drawn with. Read-only: another theme, scheme or scale
 is another context, so nothing kept in one can be out of date."))
 
@@ -145,13 +151,14 @@ CONTEXT. NIL for no component. Read-only."
 (defun look-color (context look)
   (or (getf look :text) (token context :fg)))
 
-(defun text-style (context look &optional (color (look-color context look)))
+(defun text-style (context look &optional (color (look-color context look)) (direction :ltr))
   "The canvas text style of LOOK; what it does not say is the page's."
   (canvas:make-text-style :families (or (getf look :font) (token context :font))
                           :size (getf look :font-size (token context :text))
                           :weight (getf look :weight (token context :weight))
                           :color color
-                          :line-height (getf look :leading (token context :leading))))
+                          :line-height (getf look :leading (token context :leading))
+                          :direction direction))
 
 (defun text-font (context look)
   "What of LOOK the size of a text depends on."
@@ -183,14 +190,6 @@ CONTEXT. NIL for no component. Read-only."
   "The width a line of STRING takes: rounded up to the grid."
   (snap-up context (text-extent context look string)))
 
-(defun text-lines (context look string width)
-  "The lines of STRING wrapped at WIDTH (NIL: only at line ends), (START END) each."
-  (kept (context string :lines width (text-font context look))
-        (canvas:with-text-layout (layout (draw-context-measurer context) string
-                                         (text-style context look) (wrap-width width))
-          (loop for line in (canvas:text-layout-lines layout)
-                collect (list (getf line :start) (getf line :end))))))
-
 (defun caret-offset (context look string index)
   "How far from the start of the line STRING the gap before INDEX is, on the grid."
   (snap context
@@ -198,4 +197,6 @@ CONTEXT. NIL for no component. Read-only."
             (canvas:with-text-layout (layout (draw-context-measurer context) string
                                              (text-style context look))
               (first (canvas:text-index-box layout index)))
-            (text-extent context look (subseq string 0 index)))))
+            (text-extent context look
+                         ;; the whole line is the same object, measured already
+                         (if (= index (length string)) string (subseq string 0 index))))))

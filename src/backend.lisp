@@ -16,14 +16,14 @@
    (form :initform nil :accessor stage-form
          :documentation "The boxes and the size TREE laid out last, by what they say.")
    (stale :initform t :accessor stage-stale-p :documentation "True when boxes may differ.")
+   (facts-queued :initform nil :accessor stage-facts-queued-p
+                 :documentation "True while a report of facts waits in the run's queue.")
    ;; secrets
    (secret :initform nil :accessor stage-secret-p :documentation "True when a native is one.")
    (secrecy-stale :initform t :accessor stage-secrecy-stale-p
                   :documentation "True when other natives may be secret.")
    (capture :initform nil :accessor stage-capture-p
             :documentation "True for a copy that a capture is drawn from: it reports nothing.")
-   (facts-queued :initform nil :accessor stage-facts-queued-p
-                 :documentation "True while a report of facts waits in the run's queue.")
    ;; the picture
    (entries :initform '() :accessor stage-entries :documentation "Back to front.")
    (damage :initform '() :accessor stage-damage)
@@ -73,8 +73,28 @@
            :documentation "What will be asked for: (NATIVE OFFSET COUNT) each.")
    (range-timer :initform nil :accessor stage-range-timer
                 :documentation "The timer that will ask.")
+   (caret-moved :initform nil :accessor stage-caret-moved-p
+                :documentation "True when the caret is to be brought into view.")
+   (used-chord :initform nil :accessor stage-used-chord
+               :documentation "The chord of the event before, when it did something but edit.")
+   (touched :initform '() :accessor stage-touched
+            :documentation "The text fields the program set since the last commit.")
+   (texts-gone :initform nil :accessor stage-texts-gone-p
+               :documentation "True when a field went, or became a secret: see FORGET-TEXTS.")
+   (answering :initform '() :accessor stage-answering
+              :documentation "(NATIVE HEARD-P GIVEN)...: the fields whose edits the program may answer,
+whether a commit came since, and the :TEXT and :VALUE the program gave before.")
+   (outbox :initform '() :accessor stage-outbox
+           :documentation "(NATIVE EVENT VALUE)... the program is still to be told.")
+   (window-focused :initform t :accessor stage-window-focused-p)
+   (text-input :initform nil :accessor stage-text-input
+               :documentation "The (TYPE MULTILINE) the host was told, or NIL.")
    (composition :initform nil :accessor stage-composition
-                :documentation "The last :COMPOSITION event, for the slice that edits.")
+                :documentation "The COMPOSITION an input method shows, or NIL.")
+   (cancel-owed :initform nil :accessor stage-cancel-owed-p
+                :documentation "True when the host is still to forget a composition.")
+   (composed :initform nil :accessor stage-composed-p
+             :documentation "True right after a composition ended: a text now is its commit.")
    ;; time
    (now :initform 0 :accessor stage-now)
    (timers :initform '() :accessor stage-timers :documentation "The first due first."))
@@ -157,17 +177,21 @@ window says or needs.")
   (renew-context backend))
 
 (defun check-actions (rules)
-  "Signal a TYPE-ERROR for an action RULES name that there is not, before a key would."
+  "Signal a TYPE-ERROR for an action or an edit RULES name that there is not, before a key would."
   (dolist (rule rules)
     (let* ((head (and (consp rule) (second rule)))
-           (action (case (and (consp head) (first head))
+           (relation (and (consp head) (first head)))
+           (action (case relation
                      (:intent (third head))
                      ((:binding :list-binding :surface-binding :pointer-binding :scroll-key
-                       :global :window-global)
+                       :global :window-global :edit-binding)
                       (first (last head)))
                      (t '?none))))
       (when (keywordp action)
-        (check-type action (satisfies action-p))))))
+        (if (eq relation :edit-binding)
+            (check-type action (member :delete-back :delete-forward :delete-word-back
+                                       :delete-word-forward :line-break))
+            (check-type action (satisfies action-p)))))))
 
 (defun make-rendered-backend (&rest options &key host measurer theme scheme scale width height
                                               rules clock images)
@@ -256,6 +280,11 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
   (touch native)
   (setf (stage-stale-p (backend-stage backend)) t))
 
+(defun touch-field (backend native)
+  "The program set something of NATIVE: its text may be another one when the commit is there."
+  (when (member (native-kind native) +text-kinds+)
+    (pushnew native (stage-touched (backend-stage backend)))))
+
 (defun shown-props (class props)
   "PROPS with the initial value in place of a value the view owns, as a user first sees it."
   (let ((props (copy-alist props)))
@@ -269,17 +298,28 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
     props))
 
 (defmethod ui:backend-create ((backend rendered-backend) handle node props)
-  (let ((class (class-name (class-of node))))
-    (setf (gethash handle (stage-natives (backend-stage backend)))
-          (make-native :handle handle :class class :kind (widget-kind class)
-                       :props (shown-props class props)))))
+  (let* ((class (class-name (class-of node)))
+         (native (make-native :handle handle :class class :kind (widget-kind class)
+                              :props (shown-props class props))))
+    (touch-field backend native)
+    (setf (gethash handle (stage-natives (backend-stage backend))) native)))
 
 (defmethod ui:backend-set ((backend rendered-backend) handle prop value node)
   (declare (ignore node))
-  (set-prop (find-native backend handle) prop value)
-  (when (eq prop :a11y)
-    (setf (stage-secrecy-stale-p (backend-stage backend)) t))
-  (setf (stage-stale-p (backend-stage backend)) t))
+  (let ((native (find-native backend handle)) (stage (backend-stage backend)))
+    (set-prop native prop value)
+    (touch-field backend native)
+    ;; the program says what a combobox shows from now on
+    (when (and (eq (native-kind native) :combobox) (member prop '(:text :value))
+               (or value (not (taken-back-p stage native prop))))
+      (setf (view native :typed) nil))
+    ;; and what a chooser shows, once its path was chosen
+    (when (and (eq prop :directory) (view native :chosen))
+      (setf (view native :path) nil (view native :chosen) nil)
+      (start-anew native))
+    (when (eq prop :a11y)
+      (setf (stage-secrecy-stale-p stage) t))
+    (setf (stage-stale-p stage) t)))
 
 (defun inserted (list element index)
   (append (subseq list 0 index) (list element) (nthcdr index list)))
@@ -309,12 +349,17 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
 
 (defmethod ui:backend-destroy ((backend rendered-backend) handle)
   (let ((stage (backend-stage backend)))
-    (walk (lambda (native) (remhash (native-handle native) (stage-natives stage)))
+    (walk (lambda (native)
+            (when (member (native-kind native) +text-kinds+)
+              (setf (stage-texts-gone-p stage) t))
+            (remhash (native-handle native) (stage-natives stage)))
           (find-native backend handle))
     (setf (stage-stale-p stage) t)))
 
 (defmethod ui:backend-commit ((backend rendered-backend))
+  ;; first who is secret: a secret has no records
   (note-secrecy backend)
+  (adopt-commit backend)
   (settle backend)
   ;; also when nothing moved: another choose may ask now
   (queue-facts backend))
@@ -341,17 +386,32 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
     (loop for (path . state) in record
           for native = (native-at run path)
           for offset = (getf state :scroll)
-          when (and native offset)
-            do (setf (view native :scroll) (copy-list offset)))
+          when native
+            do (when offset (setf (view native :scroll) (copy-list offset)))
+               (when (member (native-kind native) +text-kinds+)
+                 (restore-field backend native state)))
     (settle backend)))
 
 (defmethod ui:backend-perform ((backend rendered-backend) handle action payload)
   ;; as a user's event: the native has the value first, then the program hears of it
-  (let ((native (find-native backend handle)))
+  (let* ((native (find-native backend handle))
+         (stage (backend-stage backend))
+         (written (and native (member (native-kind native) +typed-kinds+)
+                       (member action '(:change :search))))
+         (given '()))
+    ;; what a person typed before comes first
+    (empty-outbox backend)
+    (end-answer backend)
+    (when written (setf given (given-props stage native)))
     (take-value backend native action payload)
+    (when written
+      (let ((option-p (show-given backend native action (first payload))))
+        (setf (stage-answering stage) (remove native (stage-answering stage) :key #'first))
+        (adopt backend native :agent (and option-p (list (first payload))))))
     (when (and (eq action :click) (eq (native-kind native) :menu-item))
       (close-menus backend))
     (multiple-value-prog1 (call-next-method)
+      (when written (expect-answer stage native given))
       (settle backend))))
 
 (defmethod ui:backend-focus ((backend rendered-backend) handle)

@@ -1,11 +1,13 @@
 (defpackage #:ui-backend-rendered
-  (:documentation "Drawn widgets for ui-protocol, with no native code. The contract is
-\"UI3 contract, the core (ui-backend-rendered)\" in cl-stack's docs/capabilities/ui.md.")
+  (:documentation "Drawn widgets for ui-protocol, with no native code. The contracts are
+\"UI3 contract, the core (ui-backend-rendered)\" and \"UI4 contract (text input)\" in cl-stack's
+docs/capabilities/ui.md.")
   (:use #:cl)
   (:local-nicknames (#:ui #:stack-ui)
                     (#:canvas #:canvas-protocol)
                     (#:layout #:ui-layout)
                     (#:logic #:logic-protocol)
+                    (#:unicode #:unicode-protocol)
                     (#:bt #:bordeaux-threads-2))
   (:export
    ;; the backend
@@ -16,7 +18,7 @@
    ;; the host
    #:rendered-host #:host-capabilities #:host-request-redraw #:host-set-cursor
    #:host-clipboard-text #:host-scale-factor #:host-appearance #:host-theme #:host-measurer
-   #:host-place-input-method
+   #:host-place-input-method #:host-set-text-input #:host-cancel-composition
    #:host-platform
    #:recording-host #:make-recording-host #:recording-host-calls #:reset-recording-host
    ;; a run: input, picture, and what an agent or a test reads
@@ -25,7 +27,9 @@
    #:rendered-rectangle #:rendered-visible-rectangle #:rendered-node-at #:rendered-window
    #:rendered-surface
    #:rendered-focus #:rendered-focus-order #:rendered-hover #:rendered-cursor
-   #:rendered-text-selection #:rendered-scroll #:rendered-layout-report #:rendered-snapshot
+   #:rendered-text-selection #:rendered-caret-rectangle #:rendered-selection-rectangles
+   #:rendered-composition #:rendered-undo-counts
+   #:rendered-scroll #:rendered-layout-report #:rendered-snapshot
    ;; one widget, with no run
    #:draw-context #:make-draw-context #:draw-context-theme #:draw-context-scheme
    #:draw-context-measurer #:draw-context-scale #:draw-context-images

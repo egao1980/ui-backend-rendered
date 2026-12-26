@@ -1,139 +1,190 @@
 (in-package #:ui-backend-rendered)
 
-;;; The caret and the selection of a text field. None of this is an event.
+;;; What a key and the pointer do in a text field. The arrows go by what is on the screen, words
+;;; and deletions by the text. The program does not hear of a caret or a selection.
 
-(defun text-of (backend native)
-  "The text the caret moves in, bullets for a secret."
-  (field-text (native-kind native) (props-of backend native) (native-view native)))
+(defun lean-of (native)
+  (or (view native :lean) :after))
 
-(defun put-caret (native index &key extend anchor)
-  "Put the caret in the gap before INDEX. The selection begins at ANCHOR, stays where it
-began with EXTEND, and else is empty."
-  (setf (view native :anchor) (cond (anchor) (extend (or (view native :anchor) 0)) (t index))
-        (view native :caret) index))
+;;; ---- by cluster and by word ----
 
-(defun nearest-gap (context look line x)
-  "The index of the gap in LINE nearest to X from its start."
-  (loop with best = 0 and least = nil
-        for index from 0 to (length line)
-        for distance = (abs (- (caret-offset context look line index) x))
-        when (or (null least) (< distance least)) do (setf best index least distance)
-        finally (return best)))
-
-(defun line-end (string start end)
-  "The last gap that shows in the line from START to END of STRING: before the line break it
-ends with, and where the text wraps before its last character, as the gap after that one is
-the start of the next line."
-  (let ((trimmed (+ start (length (string-right-trim '(#\Newline #\Return)
-                                                     (subseq string start end))))))
-    (if (and (= trimmed end) (< end (length string)))
-        (max start (1- end))
-        trimmed)))
-
-(defun caret-at (backend native x y)
-  "The index of the gap in NATIVE's text nearest to a point of the window."
-  (let* ((context (backend-context backend)) (kind (native-kind native))
-         (props (props-of backend native)) (states (native-states backend native))
-         (control (control-of backend native))
-         (look (part-look context kind props states :control))
-         (string (text-of backend native)))
-    (destructuring-bind (left top width height) (text-room kind props states control context)
-      (declare (ignore height))
-      (if (eq kind :textarea)
-          (let* ((lines (text-lines context look string width))
-                 (offset (area-offset kind props states (text-room kind props states control
-                                                                   context)
-                                      context))
-                 (row (clamp (floor (+ (- y top) offset) (line-height context look))
-                             0 (1- (length lines)))))
-            (destructuring-bind (start end) (nth row lines)
-              (+ start (nearest-gap context look
-                                    (subseq string start (line-end string start end))
-                                    (- x left)))))
-          (nearest-gap context look string
-                       (+ (- x left)
-                          (text-shift context look string (getf states :caret) width)))))))
-
-(defun caret-line (backend native)
-  "The start and the end of the line the caret is in, two values. NIL when a text of lines
-has no place in the window: it has no lines then."
-  (let ((string (text-of backend native)))
-    (cond ((not (eq (native-kind native) :textarea)) (values 0 (length string)))
-          ((native-rectangle native)
-           (let* ((context (backend-context backend)) (props (props-of backend native))
-                  (look (part-look context :textarea props '() :control))
-                  (room (text-room :textarea props '() (control-of backend native) context)))
-             (destructuring-bind (start end)
-                 (rest (line-of context look string (third room)
-                                (nth-value 1 (text-ends backend native))))
-               (values start (line-end string start end))))))))
-
-(defun word-around (string index)
-  "The start and the end of the run of like characters round INDEX, two values."
-  (flet ((sort-of (character)
-           (cond ((alphanumericp character) :word)
-                 ((member character '(#\Space #\Tab #\Newline #\Return)) :space)
-                 (t :mark))))
-    (if (string= string "")
-        (values 0 0)
-        (let* ((at (min index (1- (length string))))
-               (sort (sort-of (char string at))))
-          (flet ((other-p (character) (not (eq (sort-of character) sort))))
-            (values (let ((before (position-if #'other-p string :end at :from-end t)))
-                      (if before (1+ before) 0))
-                    (or (position-if #'other-p string :start at) (length string))))))))
-
-(define-action (:caret) (backend native hit)
-  (put-caret native (caret-at backend native (hit-x hit) (hit-y hit))
-             :extend (member :shift (hit-modifiers hit)))
-  (grab-pointer backend hit (lambda (x y)
-                              (put-caret native (caret-at backend native x y) :extend t))))
-
-(define-action (:select-word) (backend native hit)
-  (multiple-value-bind (start end)
-      (word-around (text-of backend native) (caret-at backend native (hit-x hit) (hit-y hit)))
-    (put-caret native end :anchor start)))
-
-(define-action (:select-line) (backend native hit)
-  (multiple-value-bind (start end) (caret-line backend native)
-    (when start (put-caret native end :anchor start))))
-
-(define-action (:select-text) (backend native hit)
-  (put-caret native (length (text-of backend native)) :anchor 0))
+(defun step-by-cluster (backend native way extend)
+  (multiple-value-bind (anchor caret) (text-ends backend native)
+    (let ((places (places-of backend native)))
+      (multiple-value-bind (index lean)
+          (if (or extend (= anchor caret))
+              (step-caret places caret (lean-of native) way)
+              (selection-edge places (min anchor caret) (max anchor caret) caret way))
+        (put-caret backend native index lean :extend extend)))))
 
 (define-action (:caret-left :caret-right) (backend native hit)
-  (multiple-value-bind (anchor caret) (text-ends backend native)
-    (let ((left (eq action :caret-left)))
-      (put-caret native
-                 (cond ((/= anchor caret) (if left (min anchor caret) (max anchor caret)))
-                       (left (max 0 (1- caret)))
-                       (t (min (length (text-of backend native)) (1+ caret))))))))
+  (step-by-cluster backend native (if (eq action :caret-left) :left :right) nil))
 
 (define-action (:extend-left :extend-right) (backend native hit)
-  (multiple-value-bind (anchor caret) (text-ends backend native)
-    (put-caret native (if (eq action :extend-left)
-                          (max 0 (1- caret))
-                          (min (length (text-of backend native)) (1+ caret)))
-               :anchor anchor)))
+  (step-by-cluster backend native (if (eq action :extend-left) :left :right) t))
+
+(defun step-by-word (backend native way extend)
+  (let* ((caret (nth-value 1 (text-ends backend native)))
+         (places (places-of backend native)) (text (real-text backend native))
+         (secret (native-secrecy native))
+         (direction (row-direction places (row-at places caret :after)))
+         (index (if (eq (eq way :right) (eq direction :ltr))
+                    (next-word text caret secret)
+                    (previous-word text caret secret))))
+    (put-caret backend native index (if (= index (length text)) :before :after)
+               :extend extend)))
+
+(define-action (:word-left :word-right) (backend native hit)
+  (step-by-word backend native (if (eq action :word-left) :left :right) nil))
+
+(define-action (:extend-word-left :extend-word-right) (backend native hit)
+  (step-by-word backend native (if (eq action :extend-word-left) :left :right) t))
+
+;;; ---- to an end ----
 
 (define-action (:caret-first :caret-last :extend-first :extend-last) (backend native hit)
-  (multiple-value-bind (start end) (caret-line backend native)
-    (when start
-      (put-caret native (if (member action '(:caret-first :extend-first)) start end)
-                 :anchor (when (member action '(:extend-first :extend-last))
-                           (values (text-ends backend native)))))))
+  (multiple-value-bind (places room) (places-of backend native)
+    ;; one that is not laid out has no lines
+    (when room
+      (let ((row (row-at places (nth-value 1 (text-ends backend native)) (lean-of native))))
+        (multiple-value-bind (index lean)
+            (if (member action '(:caret-first :extend-first))
+                (values (row-start-of places row) :after)
+                (row-end-of places row))
+          (put-caret backend native index lean
+                     :extend (member action '(:extend-first :extend-last))))))))
+
+(define-action (:text-first :extend-text-first) (backend native hit)
+  (put-caret backend native 0 :after :extend (eq action :extend-text-first)))
+
+(define-action (:text-last :extend-text-last) (backend native hit)
+  (put-caret backend native (length (real-text backend native)) :before
+             :extend (eq action :extend-text-last)))
+
+(define-action (:select-text) (backend native hit)
+  (put-caret backend native (length (real-text backend native)) :before :anchor 0))
+
+;;; ---- by line ----
+
+(defun step-by-row (backend native count extend)
+  "COUNT lines down, or up, at the X the first of such steps began at."
+  (multiple-value-bind (places room) (places-of backend native)
+    (when room
+      (let* ((caret (nth-value 1 (text-ends backend native))) (lean (lean-of native))
+             (row (row-at places caret lean))
+             (next (clamp (+ row count) 0 (1- (places-row-count places))))
+             (x (or (view native :kept-x)
+                    (+ (row-left places row room) (caret-x places row caret lean)))))
+        (unless (= next row)
+          (multiple-value-bind (index lean)
+              (caret-hit places next (- x (row-left places next room)))
+            (put-caret backend native index lean :extend extend)
+            (setf (view native :kept-x) x)))))))
 
 (define-action (:caret-up :caret-down) (backend native hit)
-  (let ((caret (focus-caret backend)))
-    (when caret
-      (destructuring-bind (x y width height) caret
-        (declare (ignore width))
-        (put-caret native
-                   (caret-at backend native x
-                             (+ y (/ height 2) (if (eq action :caret-up) (- height) height))))))))
+  (step-by-row backend native (if (eq action :caret-up) -1 1) nil))
 
-(define-action (:copy) (backend native hit)
+(define-action (:extend-up :extend-down) (backend native hit)
+  (step-by-row backend native (if (eq action :extend-up) -1 1) t))
+
+(define-action (:caret-page-up :caret-page-down :extend-page-up :extend-page-down)
+    (backend native hit)
+  (let ((room (native-viewport native)))
+    (when room
+      (let* ((look (part-look (backend-context backend) (native-kind native)
+                              (props-of backend native) '() :control))
+             (page (max 1 (1- (floor (fourth room) (line-height (backend-context backend) look))))))
+        (step-by-row backend native
+                     (if (member action '(:caret-page-up :extend-page-up)) (- page) page)
+                     (member action '(:extend-page-up :extend-page-down)))))))
+
+;;; ---- the pointer ----
+
+(defun caret-under (backend native x y)
+  "The caret at a point of the window, its index and its lean, and the start of the cluster there,
+three values."
+  (multiple-value-bind (places room) (places-of backend native)
+    (let* ((kind (native-kind native)) (props (props-of backend native))
+           (states (native-states backend native)) (context (backend-context backend))
+           (area-p (eq kind :textarea))
+           (row (if area-p
+                    (clamp (floor (+ (- y (second room))
+                                     (area-offset kind props states room context))
+                                  (line-height context (part-look context kind props states
+                                                                  :control)))
+                           0 (1- (places-row-count places)))
+                    0)))
+      (caret-hit places row (- x (row-left places row room
+                                           (if area-p 0 (line-shift states places room))))))))
+
+(define-action (:caret) (backend native hit)
+  ;; a line shows its start as long as it has not the focus: the press is in that
+  (when (and (line-field-p native) (not (eq native (stage-focus (backend-stage backend)))))
+    (setf (view native :scroll) (list 0 (second (offset native)))))
+  (flet ((caret-to (x y extend)
+           (multiple-value-bind (index lean) (caret-under backend native x y)
+             (put-caret backend native index lean :extend extend))))
+    (caret-to (hit-x hit) (hit-y hit) (member :shift (hit-modifiers hit)))
+    (grab-pointer backend hit (lambda (x y) (caret-to x y t)))))
+
+(define-action (:select-word) (backend native hit)
+  (flet ((word-under (x y)
+           (word-at (real-text backend native) (nth-value 2 (caret-under backend native x y))
+                    (native-secrecy native))))
+    (destructuring-bind (start . end) (word-under (hit-x hit) (hit-y hit))
+      (put-caret backend native end :before :anchor start)
+      ;; whole words from here on, the first one always among them
+      (grab-pointer backend hit
+                    (lambda (x y)
+                      (let ((word (word-under x y)))
+                        (if (< (car word) start)
+                            (put-caret backend native (car word) :after :anchor end)
+                            (put-caret backend native (max end (cdr word)) :before
+                                       :anchor start))))))))
+
+(define-action (:select-line) (backend native hit)
+  (let* ((places (places-of backend native))
+         (row (row-at places (nth-value 1 (text-ends backend native)) (lean-of native))))
+    (multiple-value-bind (end lean) (row-end-of places row)
+      (put-caret backend native end lean :anchor (row-start-of places row)))
+    ;; a hand that shakes does not take the line back
+    (grab-pointer backend hit (constantly nil))))
+
+;;; ---- the clipboard ----
+
+(define-action (:copy :cut) (backend native hit)
   (multiple-value-bind (anchor caret) (text-ends backend native)
-    (unless (or (= anchor caret) (secret-p (props-of backend native)))
+    (unless (or (= anchor caret) (native-secrecy native))
       (setf (host-clipboard-text (rendered-backend-host backend))
-            (subseq (text-of backend native) (min anchor caret) (max anchor caret))))))
+            (drawn-text (subseq (real-text backend native) (min anchor caret) (max anchor caret)) t))
+      (when (eq action :cut)
+        (enter-edit backend native :cut)))))
+
+(define-action (:paste) (backend native hit)
+  (let ((text (host-clipboard-text (rendered-backend-host backend))))
+    (when text
+      (enter-text backend native text :paste))))
+
+;;; ---- edits ----
+
+(define-action (:edit) (backend native hit)
+  ;; which edit the key is, is the rules' second answer; one that writes comes as a text
+  (let ((what (first (first (ask (backend-stage backend) '(:edit-what ?w ?h)
+                                 (append (key-facts backend *chord*)
+                                         (standing-facts backend)))))))
+    (case what
+      ((nil))
+      (:line-break (enter-text backend native (string #\Newline) :insert))
+      (t (enter-edit backend native what)))))
+
+(define-action (:undo :redo) (backend native hit)
+  (let ((history (history-of native)))
+    (when history
+      (multiple-value-bind (text anchor caret)
+          (funcall (if (eq action :undo) #'undo-edit #'redo-edit) history
+                   (real-text backend native))
+        (when text
+          (let ((last (first (history-undos history))))
+            (write-text backend native text anchor caret
+                        :choice (and last (edit-choice last))
+                        :chosen-p (eq action :redo))))))))

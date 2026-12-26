@@ -114,23 +114,29 @@
     (and index (row-barred-p backend native index))))
 
 (defun standing-facts (backend)
-  "What changes too often to be kept in the program: the focus, its cursor, and what holds
-the pointer."
+  "What changes too often to be kept in the program: the focus, its cursor, what is composed, and
+what holds the pointer."
   (let* ((stage (backend-stage backend)) (focus (stage-focus stage)) (grab (stage-grab stage))
-         (dragging (stage-dragging stage)))
+         (dragging (stage-dragging stage)) (composition (stage-composition stage)))
     (append (when focus (list (list :focus (native-handle focus))))
             (when (and focus (cursor-off-p backend focus))
               (list (list :cursor-off (native-handle focus))))
+            (when composition
+              (list (list :composing (native-handle (composition-native composition)))))
             (when grab
               (list (list :captured (native-handle (grab-native grab)) (grab-part grab))))
             (when dragging
               (list (list :captured (native-handle (row-widget dragging)) :drag))))))
 
+(defun unshifted (chord)
+  "CHORD without Shift, when that is its first modifier."
+  (if (eql (mismatch "Shift+" chord) (length "Shift+"))
+      (subseq chord (length "Shift+"))
+      chord))
+
 (defun plain-chord-p (chord)
   "True when CHORD would type a character."
-  (let ((key (if (eql (mismatch "Shift+" chord) (length "Shift+"))
-                 (subseq chord (length "Shift+"))
-                 chord)))
+  (let ((key (unshifted chord)))
     (or (= (length key) 1) (string= key "Space"))))
 
 (defun key-facts (backend chord)

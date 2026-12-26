@@ -10,19 +10,29 @@
 ;;; screen's own natives are not touched.
 
 (defun note-secrecy (backend)
-  "Ask the run again which natives are secret, after a mark or a place in the tree changed."
-  (let ((stage (backend-stage backend)) (run (backend-run backend)) (any nil))
+  "Ask the run again which natives are secret, after a mark or a place in the tree changed. A text
+field whose mark came or went forgets what it had."
+  (let* ((stage (backend-stage backend)) (run (backend-run backend)) (any nil)
+         (composition (stage-composition stage)) (drop nil))
     (when (stage-secrecy-stale-p stage)
       (dolist (root (stage-roots stage))
         (walk (lambda (native)
-                (let ((secrecy (ui:ui-node-secrecy run (native-handle native))))
+                (let ((secrecy (ui:ui-node-secrecy run (native-handle native)))
+                      (before (native-secrecy native)))
                   (when secrecy (setf any t))
-                  (unless (eq secrecy (native-secrecy native))
+                  (unless (eq secrecy before)
                     (setf (native-secrecy native) secrecy)
-                    (changed backend native))))
+                    (changed backend native)
+                    (when (and (member (native-kind native) +text-kinds+)
+                               (not (and secrecy before)))
+                      (forget-field backend native)
+                      (when (and composition (eq native (composition-native composition)))
+                        (setf drop t))))))
               root))
       (setf (stage-secret-p stage) any
-            (stage-secrecy-stale-p stage) nil))))
+            (stage-secrecy-stale-p stage) nil)
+      ;; last: this one calls the host, which may fail
+      (when drop (drop-composition backend)))))
 
 ;;; ---- what a capture has in place of a prop ----
 
@@ -89,10 +99,10 @@ chosen or typed (a field has its marks anyway), and what picks a picture.")
                               (list :scroll (view native :scroll)))))))
 
 (defun told-stage (backend)
-  "A copy of the stage for a capture, not laid out."
+  "A copy of the stage for a capture, not laid out. What is composed in a secret stays out of it."
   (let* ((stage (backend-stage backend)) (run (backend-run backend))
          (told (make-instance 'stage :program (stage-program stage)))
-         (natives (stage-natives told)))
+         (natives (stage-natives told)) (composition (stage-composition stage)))
     (labels ((copy (native)
                (and native
                     (let ((handle (native-handle native)))
@@ -116,7 +126,13 @@ chosen or typed (a field has its marks anyway), and what picks a picture.")
             (stage-open-menu told) (copy (stage-open-menu stage))
             (stage-menu-anchor told) (copy (stage-menu-anchor stage))
             (stage-open-list told) (copy (stage-open-list stage))
-            (stage-tooltip told) (copy (stage-tooltip stage))))
+            (stage-tooltip told) (copy (stage-tooltip stage)))
+      (when (and composition (null (native-secrecy (composition-native composition))))
+        (setf (stage-composition told)
+              (make-composition :native (copy (composition-native composition))
+                                :text (composition-text composition)
+                                :start (composition-start composition)
+                                :length (composition-length composition)))))
     told))
 
 (defun captured (entry)
@@ -126,7 +142,7 @@ chosen or typed (a field has its marks anyway), and what picks a picture.")
                   (entry-clip entry)
                   (list* :capture t
                          (loop for (name state) on (entry-states entry) by #'cddr
-                               unless (member name '(:caret :selection))
+                               unless (member name '(:caret :lean :selection))
                                  append (list name state)))
                   (entry-tick entry) (entry-context entry) (entry-ink entry))
       entry))

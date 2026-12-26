@@ -41,8 +41,11 @@ start when it is larger than the viewport."
 
 (defun set-focus (backend native shown)
   "Give NATIVE the focus; SHOWN when it came by a key or an agent."
-  (let ((stage (backend-stage backend)))
-    (unless (eq native (stage-focus stage))
+  (let* ((stage (backend-stage backend)) (before (stage-focus stage)))
+    (unless (eq native before)
+      (end-composition backend)
+      (when (and before (member (native-kind before) +text-kinds+))
+        (leave-field backend before))
       (setf (stage-focus stage) native
             (stage-reveal-p stage) t)
       ;; an open list belongs to the focused field
@@ -109,6 +112,6 @@ the first in the order has it when nothing else does."
   "Tell the host where the caret stands when it moved."
   (let ((stage (backend-stage backend)) (place (focus-caret backend)))
     (unless (equal place (stage-caret-place stage))
-      (setf (stage-caret-place stage) place)
       (when place
-        (apply #'host-place-input-method (rendered-backend-host backend) place)))))
+        (apply #'host-place-input-method (rendered-backend-host backend) place))
+      (setf (stage-caret-place stage) place))))

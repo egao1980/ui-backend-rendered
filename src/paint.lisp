@@ -104,23 +104,26 @@ CLIP is NIL or (RECTANGLE RADIUS). LAYER is :under or :over a container's childr
             (list (canvas:draw-restore)))))
 
 (defun paint-text (context room string look
-                   &key (align :start) wrap (shift 0) (color (look-color context look)))
+                   &key (align :start) wrap (shift 0) left (color (look-color context look)))
   "STRING in ROOM: one line in the middle of its height, clipped when it is too wide, then
-with its first SHIFT scrolled away; or with WRAP lines from the top."
+with its first SHIFT scrolled away; or with WRAP lines from the top. With LEFT it is a line from
+right to left that stands there."
   (destructuring-bind (x y width height) room
-    (let ((style (text-style context look (shown-color look color))))
+    (let ((style (text-style context look (shown-color look color) (if left :rtl :ltr))))
       (cond ((or (empty-rectangle-p room) (string= string "")) nil)
             (wrap (list (canvas:draw-text string x y style :width width)))
             (t (let* ((spare (- width (text-extent context look string)))
                       (top (+ y (snap context (/ (- height (font-line context look)) 2))))
-                      (left (if (minusp spare)
-                                (- x shift)
-                                (+ x (ecase align
-                                       (:start 0)
-                                       (:center (snap context (/ spare 2)))
-                                       (:end (snap context spare))))))
+                      (left (or left
+                                (- (if (minusp spare)
+                                       x
+                                       (+ x (ecase align
+                                              (:start 0)
+                                              (:center (snap context (/ spare 2)))
+                                              (:end (snap context spare)))))
+                                   shift)))
                       (text (list (canvas:draw-text string left top style))))
-                 (if (minusp spare) (clipped room 0 text) text)))))))
+                 (if (or (minusp spare) (plusp shift)) (clipped room 0 text) text)))))))
 
 (defun paint-path (points paint &key closed)
   (list (canvas:draw-path (append (loop for (x y) in points

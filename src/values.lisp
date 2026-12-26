@@ -1,5 +1,29 @@
 (in-package #:ui-backend-rendered)
 
+(defparameter +kept-records+ 100
+  "The edits of one field that can be undone.")
+
+(defparameter +kept-characters+ 1000000
+  "The characters those edits took out and put in, all together.")
+
+(defparameter +most-paragraphs+ 100000
+  "No more are laid out before all are forgotten, when nothing says which texts show.")
+
+(defparameter +emoji-style+ (code-char #xFE0F)
+  "What makes a sign an emoji. Its category is that of a mark, and it is none of its own.")
+
+(defun surrogate-p (character)
+  "True for half of a surrogate pair, which is no character."
+  (<= #xD800 (char-code character) #xDFFF))
+
+(defun readable (character)
+  "CHARACTER as unicode-protocol takes it and as it is drawn: U+FFFD for half of a surrogate pair."
+  (if (surrogate-p character) (code-char #xFFFD) character))
+
+(defun left-to-right-p (character)
+  "True for a character before the Hebrew block: none of those goes from right to left."
+  (< (char-code character) #x590))
+
 ;;; Numbers and days as typed text: what the arrows of a number and a date field step.
 
 (defun parse-decimal (text)

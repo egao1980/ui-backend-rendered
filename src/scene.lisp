@@ -41,29 +41,37 @@
                            :key #'option-key :test #'equal))))
     (and at (given-index props at))))
 
-(defun text-ends (backend native)
-  "The anchor and the caret of a text field, two indices of its text."
-  (let* ((length (length (field-text (native-kind native)
-                                     (widget-props (backend-run backend) native)
-                                     (native-view native))))
-         (caret (min length (or (view native :caret) 0))))
+(defun ends-in (native length)
+  "The anchor and the caret of a text field, held to a text of LENGTH."
+  (let ((caret (min length (or (view native :caret) 0))))
     (values (min length (or (view native :anchor) caret)) caret)))
 
+(defun text-ends (backend native)
+  "The anchor and the caret of a text field, two indices of its text."
+  (ends-in native (length (real-text backend native))))
+
 (defun text-states (backend native)
-  "The caret and the selection of the focused text field."
+  "The caret and the selection of the focused text field, or what is composed in it."
   (when (and (eq native (stage-focus (backend-stage backend)))
              (member (native-kind native) +text-kinds+))
-    (multiple-value-bind (anchor caret) (text-ends backend native)
-      (list* :caret caret
-             (when (/= anchor caret)
-               (list :selection (cons (min anchor caret) (max anchor caret))))))))
+    (or (composition-states backend native)
+        (multiple-value-bind (anchor caret) (text-ends backend native)
+          (list* :caret caret :lean (or (view native :lean) :after)
+                 (when (/= anchor caret)
+                   (list :selection (cons (min anchor caret) (max anchor caret)))))))))
 
-(defun scroll-states (native)
+(defun scroll-states (backend native)
   "The offset, and what a scroll bar needs when it is not a widget's own."
-  (append (unless (equal (offset native) '(0 0)) (list :scroll (offset native)))
-          (when (native-strip native) (list :strip (view native :strip)))
-          (when (and (scrolls-children-p native) (native-extent native))
-            (list :extent (native-extent native) :viewport (native-viewport native)))))
+  (let ((stage (backend-stage backend)))
+    (append (unless (or (equal (offset native) '(0 0))
+                        ;; a line shows its start without the focus
+                        (and (line-field-p native)
+                             (not (eq native (stage-focus stage)))
+                             (not (eq native (stage-open-list stage)))))
+              (list :scroll (offset native)))
+            (when (native-strip native) (list :strip (view native :strip)))
+            (when (and (scrolls-children-p native) (native-extent native))
+              (list :extent (native-extent native) :viewport (native-viewport native))))))
 
 (defun list-states (backend native)
   "The open list of a select or a menu."
@@ -86,10 +94,11 @@
                              (member (native-kind native) +text-kinds+)))
                 (list :focused (cursor-part backend native)))
               (unless (native-enabled-p native) (list :disabled t))
-              (scroll-states native)
+              (scroll-states backend native)
               (text-states backend native)
               (list-states backend native)
-              (when (view native :path) (list :path (view native :path)))
+              (loop for name in '(:path :typed)
+                    when (view native name) append (list name (view native name)))
               (when (and (native-rectangle native) (windowed-p native))
                 (list :missing (missing-rows backend native)))
               (when (eq (native-kind native) :item-list)
