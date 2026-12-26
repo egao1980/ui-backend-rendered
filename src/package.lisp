@@ -15,13 +15,14 @@
    #:rendered-backend-height #:rendered-backend-rules
    ;; the host
    #:rendered-host #:host-capabilities #:host-request-redraw #:host-set-cursor
-   #:host-clipboard-text #:host-scale-factor #:host-appearance #:host-theme
+   #:host-clipboard-text #:host-scale-factor #:host-appearance #:host-theme #:host-measurer
    #:host-place-input-method
    #:recording-host #:make-recording-host #:recording-host-calls #:reset-recording-host
    ;; a run: input, picture, and what an agent or a test reads
    #:rendered-input #:rendered-explain
-   #:rendered-draw-list #:rendered-damage #:rendered-counts
-   #:rendered-rectangle #:rendered-node-at #:rendered-window #:rendered-surface
+   #:rendered-draw-list #:rendered-damage #:rendered-counts #:rendered-next-timer
+   #:rendered-rectangle #:rendered-visible-rectangle #:rendered-node-at #:rendered-window
+   #:rendered-surface
    #:rendered-focus #:rendered-focus-order #:rendered-hover #:rendered-cursor
    #:rendered-text-selection #:rendered-scroll #:rendered-layout-report #:rendered-snapshot
    ;; one widget, with no run

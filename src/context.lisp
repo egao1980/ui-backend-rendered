@@ -22,6 +22,15 @@
   (:documentation "What a widget is drawn with. Read-only: another theme, scheme or scale
 is another context, so nothing kept in one can be out of date."))
 
+(loop for (reader text)
+        in '((draw-context-theme "The CANVAS:THEME of CONTEXT.")
+             (draw-context-scheme ":LIGHT or :DARK.")
+             (draw-context-measurer "The CANVAS:TEXT-MEASURER of CONTEXT.")
+             (draw-context-scale "Pixels a unit: positions and sizes are whole pixels.")
+             (draw-context-images
+              "The function from an asset name to a source CANVAS:DRAW-IMAGE takes, or NIL."))
+      do (setf (documentation reader 'function) text))
+
 (defun make-draw-context (&key (theme canvas:*default-theme*) (scheme :light)
                             (measurer (canvas:make-fixed-measurer)) (scale 1) images)
   "A DRAW-CONTEXT. A wrong argument is a TYPE-ERROR."

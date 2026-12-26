@@ -471,3 +471,107 @@ ANSWER the program mounts what is asked for."
     (ok (shows-p (start (window-of (ui:listbox (list (option-row "A" "a") (option-row "B" "b"))
                                                :indices '(0 5) :total 9 :key "x")))
                  "B"))))
+
+;;; ---- what a window of a real system needs ----
+
+(deftest the-next-timer-is-known
+  (let ((run (start (window-of (ui:button "A" :key "a" :tooltip "tip")))))
+    (ok (null (core:rendered-next-timer run)))
+    (multiple-value-bind (x y) (centre run (of '("a"))) (input run :pointer-move :x x :y y))
+    (ok (= 1/2 (core:rendered-next-timer run)))
+    (advance run 1/4)
+    (ok (= 1/4 (core:rendered-next-timer run)))
+    (advance run 1)
+    (ok (null (core:rendered-next-timer run)))))
+
+(defclass late-host (core:recording-host)
+  ((measurer :initform nil :accessor late-measurer)
+   (values-now :initform '() :accessor late-values)))
+
+(defmethod core:host-measurer ((host late-host)) (late-measurer host))
+(defmethod core:host-scale-factor ((host late-host)) (getf (late-values host) :scale 1))
+(defmethod core:host-appearance ((host late-host)) (getf (late-values host) :scheme :light))
+(defmethod core:host-theme ((host late-host))
+  (getf (late-values host) :theme canvas:*default-theme*))
+
+(defun other-theme () (canvas:derive-theme canvas:*default-theme* :name :other))
+
+(deftest the-host-is-asked-when-the-run-starts
+  (flet ((started (&rest options)
+           (let* ((host (make-instance 'late-host))
+                  (backend (apply #'core:make-rendered-backend :host host :clock :virtual options))
+                  (measurer (canvas:make-fixed-measurer)) (theme (other-theme)))
+             ;; the window is there only now
+             (setf (late-values host) (list :scale 2 :scheme :dark :theme theme)
+                   (late-measurer host) measurer)
+             (start-on backend (window-of (ui:text "x" :key "t")))
+             (values backend measurer theme))))
+    (multiple-value-bind (backend measurer theme) (started)
+      (ok (= 2 (core:rendered-backend-scale backend)))
+      (ok (eq :dark (core:rendered-backend-scheme backend)))
+      (ok (eq theme (core:rendered-backend-theme backend)))
+      (ok (eq measurer (core:rendered-backend-measurer backend))))
+    (let* ((own (canvas:make-fixed-measurer))
+           (backend (started :scale 1 :scheme :light :theme canvas:*default-theme*
+                             :measurer own)))
+      (ok (= 1 (core:rendered-backend-scale backend)))
+      (ok (eq :light (core:rendered-backend-scheme backend)))
+      (ok (eq canvas:*default-theme* (core:rendered-backend-theme backend)))
+      (ok (eq own (core:rendered-backend-measurer backend)))))
+  (ok (null (core:host-measurer (make-instance 'core:rendered-host)))))
+
+(deftest a-live-resize-sends-nothing
+  (let ((run (start (program (lambda (model)
+                               (declare (ignore model))
+                               (ui:window (list (ui:alert "m" :key "t"))
+                                          :key "main" :title "T" :on-resize :sized)))
+                    :width 400 :height 300)))
+    (flet ((width () (third (core:rendered-rectangle run '("main")))))
+      (let ((before (width)))
+        (ok (null (input run :resize :width 500 :height 300 :live t)))
+        (ok (= 100 (- (width) before)))
+        (ok (equal (input run :resize :width 500 :height 300) '((("main") :resize 500 300))))
+        (ok (null (input run :resize :width 500 :height 300)))))))
+
+(deftest the-visible-part-of-a-node
+  (let* ((run (start (window-of (ui:scroll (list (ui:stack (rows-between #'text-row 0 100) :key "k"))
+                                           :key "s"))))
+         (view (core:rendered-rectangle run (of '("s"))))
+         (rows (loop for index below 100 collect (of (list "s" "k" (row-name index))))))
+    (ok (equal view (core:rendered-visible-rectangle run (of '("s")))))
+    (ok (equal (core:rendered-rectangle run (first rows))
+               (core:rendered-visible-rectangle run (first rows))))
+    (ok (null (core:rendered-visible-rectangle run (first (last rows)))))
+    (input run :wheel :x 100 :y 100 :dy 8)
+    (let ((whole (core:rendered-rectangle run (first rows)))
+          (part (core:rendered-visible-rectangle run (first rows))))
+      (ok (< 0 (fourth part) (fourth whole)))
+      (ok (= (+ (second part) (fourth part)) (+ (second whole) (fourth whole)))))
+    (ok (null (core:rendered-visible-rectangle run '("nothing"))))))
+
+(deftest the-ui-thread-knows-itself
+  (let* ((run (start (window-of (ui:text "x" :key "t")))) (backend (ui:ui-run-backend run)))
+    (ok (ui:backend-ui-thread-p backend))
+    (ok (not (bt:join-thread (bt:make-thread (lambda () (ui:backend-ui-thread-p backend))))))))
+
+(deftest a-theme-comes-while-the-run-shows
+  (let* ((run (start (window-of (ui:button "A" :key "a"))))
+         (before (picture run))
+         (theme (canvas:derive-theme canvas:*default-theme*
+                                     :name :other
+                                     :tokens (list (canvas:make-theme-token :fg :color (canvas:parse-theme-color "#ff0000"))))))
+    (core:rendered-damage run)
+    (ok (null (input run :theme :theme theme)))
+    (ok (eq theme (core:rendered-backend-theme (ui:ui-run-backend run))))
+    (ok (not (equal before (picture run))))
+    (ok (equal (core:rendered-damage run) (list (core:rendered-rectangle run '("main")))))
+    (input run :appearance :appearance :dark)
+    (ok (eq theme (core:rendered-backend-theme (ui:ui-run-backend run)))
+        "the host's does not take its place")
+    (ok (signals (input run :theme :theme :dark) 'type-error))))
+
+(deftest every-export-is-documented
+  (do-external-symbols (symbol :ui-backend-rendered)
+    (ok (or (documentation symbol 'function) (documentation symbol 'type)
+            (documentation symbol 'variable))
+        (string symbol))))

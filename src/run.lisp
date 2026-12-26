@@ -59,6 +59,15 @@ NIL when it is not shown."
                 (native-states backend native) (native-rectangle native)
                 (backend-context backend)))
 
+(defun rendered-visible-rectangle (run key-path)
+  "(X Y WIDTH HEIGHT), the part of the node's rectangle that is seen: what its containers
+scroll away and the window cuts off is not in it. NIL when nothing of it is. What lies over
+it does not count."
+  (ui:check-ui-thread run 'rendered-visible-rectangle)
+  (let ((backend (run-backend run)) (native (native-at run key-path)))
+    (when native
+      (copy-list (visible-part backend native)))))
+
 (defun rendered-window (run)
   "The key path of the window shown, or NIL."
   (ui:check-ui-thread run 'rendered-window)
@@ -135,6 +144,16 @@ selected. NIL when no text field is there."
   (let ((native (native-at run key-path)))
     (when (and native (member (native-kind native) +text-kinds+))
       (multiple-value-call #'cons (text-ends (run-backend run) native)))))
+
+(defun rendered-next-timer (run)
+  "Seconds until something is due by itself, a tooltip or what the program scheduled, 0 when
+it is due already; NIL when nothing is. A host with an event loop of its own waits no longer
+than that before it calls UI:UI-RUN-STEP."
+  (ui:check-ui-thread run 'rendered-next-timer)
+  (let* ((backend (run-backend run))
+         (timer (first (stage-timers (backend-stage backend)))))
+    (when timer
+      (max 0 (- (timer-due timer) (ui:backend-clock backend))))))
 
 (defun rendered-snapshot (run)
   "The native tree, (CLASS KEY PROPS CHILDREN) for each root, in the shape of the headless

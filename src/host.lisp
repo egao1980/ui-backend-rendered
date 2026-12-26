@@ -44,6 +44,11 @@ and :APPEARANCE.")
   (:documentation "The CANVAS:THEME to draw with when the backend was given none.")
   (:method ((host rendered-host)) canvas:*default-theme*))
 
+(defgeneric host-measurer (host)
+  (:documentation "The CANVAS:TEXT-MEASURER of the fonts HOST draws with, for a backend that was
+given none, or NIL.")
+  (:method ((host rendered-host)) nil))
+
 (defgeneric host-place-input-method (host x y width height)
   (:documentation "The caret of the focused field stands in this rectangle: the place for an
 input method's window.")
