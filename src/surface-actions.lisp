@@ -106,6 +106,7 @@
   "The chord of the key event being handled.")
 
 (define-action (:shortcut) (backend native hit)
-  (loop for (kind chord message) in (stage-subscriptions (backend-stage backend))
-        when (and (eq kind :shortcut) (equal (canvas:key-chord-p chord) *chord*))
+  (loop with host = (rendered-backend-host backend)
+        for (kind chord message) in (stage-subscriptions (backend-stage backend))
+        when (and (eq kind :shortcut) (equal (host-chord host chord) *chord*))
           do (ui:ui-send message (backend-run backend))))

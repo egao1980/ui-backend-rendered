@@ -31,7 +31,7 @@
   (let ((stage (backend-stage backend))
         (handle (native-handle native)) (kind (native-kind native))
         (menu (menu-of backend native))
-        (chord (and (prop native :shortcut) (canvas:key-chord-p (prop native :shortcut)))))
+        (chord (host-chord (rendered-backend-host backend) (prop native :shortcut))))
     (flet ((when-true (test relation) (when test (list (list relation handle)))))
       (append
        (list (list :node handle kind) (list :position handle position))
@@ -66,7 +66,7 @@
       (mapc #'add (stage-roots stage)))
     (loop for (kind chord) in (stage-subscriptions stage)
           when (eq kind :shortcut)
-            do (push (list :subscribed (canvas:key-chord-p chord)) facts))
+            do (push (list :subscribed (host-chord (rendered-backend-host backend) chord)) facts))
     facts))
 
 (defun update-facts (backend)

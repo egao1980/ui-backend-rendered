@@ -604,6 +604,62 @@ ANSWER the program mounts what is asked for."
         "the host's does not take its place")
     (ok (signals (input run :theme :theme :dark) 'type-error))))
 
+;;; An agent's access is no matter of the display's: a run closed to agents is drawn, answers its
+;;; user and tells its rules how wide a node is.
+(deftest-parametrize a-run-closed-to-agents-works
+    ((name) (:counter) (:vocabulary) (:selection) (:windows))
+  (call-with-placeholders
+   (lambda ()
+     (let ((run (start-on (make-backend) (gallery:gallery-program name) :agent-access :none)))
+       (ok (canvas:validate-draw-list (picture run)))
+       (input run :key :chord "Tab")
+       (ok (canvas:validate-draw-list (picture run)))))))
+
+(deftest a-choice-by-width-in-a-run-closed-to-agents
+  (flet ((shown (width)
+           (let ((run (start-on
+                       (make-backend :width width)
+                       (window-of
+                        (ui:choose
+                         (list (ui:alternative (ui:text "wide" :key "label") :name :wide
+                                                                             :when '((:node-fact ?view "main" :width ?w)
+                                                                                     (>= ?w 300)))
+                               (ui:alternative (ui:text "narrow" :key "label") :name :narrow))
+                         :key "place"))
+                       :agent-access :none)))
+             (texts (picture run)))))
+    (ok (equal '("wide") (shown 400)))
+    (ok (equal '("narrow") (shown 200)))))
+
+;;; canvas-protocol 0.15.0: Mod in a chord is the platform's command key. The host says which.
+(defclass apple-host (core:rendered-host) ())
+
+(defmethod core:host-platform ((host apple-host)) :apple)
+
+(deftest-parametrize mod-is-the-command-key-of-the-platform
+    ((host-class key other palette shown)
+     ('core:rendered-host "Ctrl+o" "Meta+o" "Ctrl+k" "Ctrl+o")
+     ('apple-host "Meta+o" "Ctrl+o" "Meta+k" "Meta+o"))
+  (let* ((program (program (lambda (model)
+                             (declare (ignore model))
+                             (ui:window
+                              (list (ui:menu-bar
+                                     (list (ui:menu "File"
+                                                    (list (ui:menu-item "Open" :key "open"
+                                                                               :shortcut "Mod+O"
+                                                                               :on-click :open))
+                                                    :key "file"))
+                                     :key "bar"))
+                              :key "main" :title "T"))
+                           :subscriptions (constantly (list (ui:shortcut "Mod+k" :palette)))))
+         (run (start-on (make-backend :host (make-instance host-class)) program)))
+    (press run other)
+    (ok (null (program-log program)) "the other platform's key does nothing")
+    (press run key palette)
+    (ok (equal '(:open :palette) (program-log program)))
+    (click run '("main" "bar" "file"))
+    (ok (member shown (texts (picture run)) :test #'string=))))
+
 (deftest every-export-is-documented
   (do-external-symbols (symbol :ui-backend-rendered)
     (ok (or (documentation symbol 'function) (documentation symbol 'type)

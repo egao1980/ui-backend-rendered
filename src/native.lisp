@@ -184,6 +184,11 @@ program says of its own children is not what a widget needs."
                            collect (cons (ui:ui-handle-key run (native-handle row))
                                          (prop row :label))))))))
 
+(defun host-chord (host chord)
+  "The chord of a key press that CHORD, as a program writes it, stands for on HOST, or NIL."
+  (let ((chord (and chord (canvas:key-chord-p chord))))
+    (and chord (canvas:resolve-key-chord chord (host-platform host)))))
+
 (defun widget-props (run native)
   "The props of NATIVE as a widget takes them: a plist, with its rows as data."
   (or (native-plist native)
@@ -191,8 +196,10 @@ program says of its own children is not what a widget needs."
             (append
              (when (member (native-kind native) '(:listbox :combobox :tree))
                (row-props run native))
-             (loop for (name . value) in (native-props native)
-                   collect name collect value)))))
+             (loop with host = (rendered-backend-host (ui:ui-run-backend run))
+                   for (name . value) in (native-props native)
+                   collect name
+                   collect (if (and value (eq name :shortcut)) (or (host-chord host value) value) value))))))
 
 (defun key-path (run native)
   "The keys from the root down to NATIVE."

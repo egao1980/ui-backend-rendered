@@ -40,6 +40,11 @@ and :APPEARANCE.")
   (:documentation "The system's :LIGHT or :DARK.")
   (:method ((host rendered-host)) :light))
 
+(defgeneric host-platform (host)
+  (:documentation "The platform whose command key Mod in a chord means, as CANVAS:RESOLVE-KEY-CHORD
+takes it: :APPLE (Command) or :OTHER (Ctrl).")
+  (:method ((host rendered-host)) :other))
+
 (defgeneric host-theme (host)
   (:documentation "The CANVAS:THEME to draw with when the backend was given none.")
   (:method ((host rendered-host)) canvas:*default-theme*))
