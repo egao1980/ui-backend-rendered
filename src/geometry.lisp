@@ -85,19 +85,20 @@ at the width it has now. A text that is as large as the one before is no new lay
   (let ((stage (backend-stage backend)))
     (forget-places backend)
     (multiple-value-bind (width height) (window-room backend window)
-      (let ((box (make-window-box backend window height)))
-        (flet ((form ()
-                 (list window (backend-context backend) width height (box-form backend box))))
-          (unless (equal (form) (stage-form stage))
-            (let ((tree (ensure-tree backend window box width height)))
-              (layout:layout-tree-follow tree box)
-              (layout:layout-tree-resize tree width height)
-              (scroll-tree backend)
-              (count-one backend :layouts)
-              (update-tree tree)
-              ;; the form of the next time, with the widths texts have from now on
-              (place-all backend window)
-              (setf (stage-form stage) (form)))))))
+      (let ((box (make-window-box backend window height))
+            (room (list window (backend-context backend) width height)))
+        ;; in a room of another size there is nothing to compare
+        (unless (and (equal room (first (stage-form stage)))
+                     (equal (box-form backend box) (second (stage-form stage))))
+          (let ((tree (ensure-tree backend window box width height)))
+            (layout:layout-tree-follow tree box)
+            (layout:layout-tree-resize tree width height)
+            (scroll-tree backend)
+            (count-one backend :layouts)
+            (update-tree tree)
+            ;; the form of the next time, with the widths texts have from now on
+            (place-all backend window)
+            (setf (stage-form stage) (list room (box-form backend box)))))))
     (setf (stage-stale-p stage) nil)))
 
 ;;; ---- scrolling ----
