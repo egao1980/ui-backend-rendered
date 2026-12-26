@@ -7,12 +7,24 @@
 
 ;;; ---- what may go in ----
 
+(defun drawn-text (text lines-p)
+  "TEXT as it is drawn, character for character: half of a surrogate pair as U+FFFD, and with no
+LINES-P a line break as a space. The same object when it has none."
+  (flet ((drawn (character)
+           (if (and (not lines-p) (member character '(#\Newline #\Return)))
+               #\Space
+               (readable character))))
+    (if (loop for character across text always (eql character (drawn character)))
+        text
+        (map 'string #'drawn text))))
+
 (defun entered-text (text lines-p)
   "TEXT as it goes into a field, typed, pasted or committed: line ends are newlines, or with no
-LINES-P one space for each run of them, and other control characters but Tab are left out."
+LINES-P one space for each run of them. Other control characters but Tab are left out, and so is
+half of a surrogate pair."
   (let ((last nil))
     (with-output-to-string (out)
-      (loop for character across text
+      (loop for character across (remove-if #'surrogate-p text)
             do (cond ((member character '(#\Newline #\Return))
                       (cond ((not lines-p)
                              (unless (member last '(#\Newline #\Return)) (write-char #\Space out)))
@@ -52,7 +64,7 @@ LINES-P one space for each run of them, and other control characters but Tab are
   "The segments of KIND, :GRAPHEME or :WORD, of TEXT from START to END: (START . END) each."
   (let ((found '()))
     (unicode:map-breaks (lambda (from to) (push (cons (+ start from) (+ start to)) found))
-                        (subseq text start end) :kind kind)
+                        (drawn-text (subseq text start end) t) :kind kind)
     (nreverse found)))
 
 ;;; ---- clusters ----
@@ -94,17 +106,17 @@ LINES-P one space for each run of them, and other control characters but Tab are
   "Where Backspace at INDEX deletes from: the last mark of a cluster goes alone, an emoji whole."
   (let ((start (previous-cluster text index secret)))
     (if (and (not secret) (< start (1- index))
-             (member (unicode:general-category (char text (1- index))) '(:mn :mc :me))
+             (member (unicode:general-category (readable (char text (1- index)))) '(:mn :mc :me))
              (loop for at from start below index
                    never (or (char= (char text at) +emoji-style+)
-                             (unicode:extended-pictographic-p (char text at)))))
+                             (unicode:extended-pictographic-p (readable (char text at))))))
         (1- index)
         start)))
 
 ;;; ---- words ----
 
 (defun white-p (character)
-  (unicode:whitespace-p character))
+  (unicode:whitespace-p (readable character)))
 
 (defun words (text start end)
   "The words of a paragraph: its segments that are not white space."

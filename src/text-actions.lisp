@@ -156,7 +156,7 @@ three values."
   (multiple-value-bind (anchor caret) (text-ends backend native)
     (unless (or (= anchor caret) (native-secrecy native))
       (setf (host-clipboard-text (rendered-backend-host backend))
-            (subseq (real-text backend native) (min anchor caret) (max anchor caret)))
+            (drawn-text (subseq (real-text backend native) (min anchor caret) (max anchor caret)) t))
       (when (eq action :cut)
         (enter-edit backend native :cut)))))
 

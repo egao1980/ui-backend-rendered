@@ -80,4 +80,4 @@ the run puts back a value the program did not take, but not one it was refused t
     (when (follow-pointer backend) (repaint backend))
     (report-text-input backend)
     (report-caret backend)
-    (watch-ranges backend)))
+    progn (watch-ranges backend) (forget-texts backend)))

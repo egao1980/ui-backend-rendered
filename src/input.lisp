@@ -40,12 +40,14 @@
 (defun check-event (event)
   "Signal a TYPE-ERROR unless EVENT is one, before anything is changed. The condition has no text
 of a field in it: who types it may be typing a secret."
-  (labels ((refuse (datum type) (error 'type-error :datum datum :expected-type type))
+  (labels ((refuse (datum type)
+             ;; a name or a number says what is wrong; of anything else only the class does
+             (error 'type-error :datum (if (typep datum '(or symbol real))
+                                           datum
+                                           (class-name (class-of datum)))
+                                :expected-type type))
            (refuse-event ()
-             (refuse (if (and (consp event) (member (first event) '(:text :composition)))
-                         (first event)
-                         event)
-                     'event)))
+             (refuse (if (consp event) (first event) event) 'event)))
     (unless (typep event 'event) (refuse-event))
     (let ((keys (rest event)) (optional nil))
       (unless (and (null (cdr (last keys))) (evenp (length keys))) (refuse-event))
@@ -55,9 +57,7 @@ of a field in it: who types it may be typing a secret."
             (destructuring-bind (key type) row
               (let ((value (getf keys key event)))
                 (cond ((eq value event) (unless optional (refuse-event)))
-                      ((not (typep value type))
-                       (refuse (if (eq key :text) (class-name (class-of value)) value)
-                               type))))))))))
+                      ((not (typep value type)) (refuse value type))))))))))
 
 ;;; ---- intents ----
 

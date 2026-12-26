@@ -58,13 +58,19 @@ selection begins at ANCHOR, stays where it began with EXTEND, and else is empty.
 
 ;;; ---- telling the program ----
 
+(defun expect-answer (stage native)
+  "What the program sets in NATIVE from now on is its answer."
+  (setf (stage-answering stage)
+        (cons (list native nil) (remove native (stage-answering stage) :key #'first))))
+
 (defun deliver (backend native event value)
   "Tell the program. What it sets before the next input is its answer, also while it is told."
   (when (mounted-p backend native)
-    (let ((stage (backend-stage backend)))
-      (setf (stage-answering stage) (list native nil))
+    (let* ((stage (backend-stage backend)) (before (stage-answering stage)))
+      (expect-answer stage native)
+      ;; nobody took it: an answer to the event before it is still one
       (unless (send backend native event value)
-        (setf (stage-answering stage) nil)))))
+        (setf (stage-answering stage) before)))))
 
 (defun empty-outbox (backend)
   "Tell the program what could not be told when it happened."
@@ -91,7 +97,8 @@ agent's."
 (defun set-text (backend native text)
   (case (native-kind native)
     (:combobox (setf (view native :typed) text) (changed backend native))
-    (:file-chooser (setf (view native :path) text) (changed backend native))
+    (:file-chooser (setf (view native :path) text (view native :chosen) nil)
+                   (changed backend native))
     (t (set-prop native :value text)
        (setf (stage-stale-p (backend-stage backend)) t)))
   (setf (view native :seen) text))
@@ -141,10 +148,15 @@ when the text stays the same."
 
 ;;; ---- a text that came another way ----
 
+(defun start-anew (native)
+  "The text NATIVE gets now was chosen and not written: undo does not go behind it, as the program
+has another value for it than the text."
+  (setf (view native :anew) t))
+
 (defun adopt (backend native author)
   "Take over the text NATIVE has now: the caret follows it, and it is a record of its own, but
-for the answer of the :PROGRAM to an edit, which is a part of that. AUTHOR is :PROGRAM, :AGENT or
-:USER."
+for the answer of the :PROGRAM to an edit, which is a part of that. After START-ANEW there is none
+at all. AUTHOR is :PROGRAM, :AGENT or :USER."
   (let* ((text (real-text backend native)) (seen (view native :seen))
          (stage (backend-stage backend)) (history (history-of backend native)))
     (setf (view native :seen) text)
@@ -152,7 +164,7 @@ for the answer of the :PROGRAM to an edit, which is a part of that. AUTHOR is :P
       (multiple-value-bind (anchor caret) (ends-in native (length seen))
         (let* ((secret (native-secrecy native))
                (answer-p (and (eq author :program)
-                              (eq native (first (stage-answering stage)))))
+                              (assoc native (stage-answering stage))))
                (new-anchor (follow-index seen text anchor secret))
                (new-caret (follow-index seen text caret secret)))
           (setf (view native :anchor) new-anchor
@@ -163,14 +175,17 @@ for the answer of the :PROGRAM to an edit, which is a part of that. AUTHOR is :P
           (cond ((null history))
                 (answer-p (amend-history history seen text new-anchor new-caret))
                 (t (add-edit history (edit-between :set seen text anchor caret
-                                                   new-anchor new-caret)))))))))
+                                                   new-anchor new-caret)))))))
+    (when (view native :anew)
+      (setf (view native :anew) nil
+            (view native :history) nil))))
 
 (defun adopt-commit (backend)
   "Take over what the program set in the commit that is there now. An answer it has given by now
 is the whole of it when the next input comes."
   (let ((stage (backend-stage backend)))
-    (when (stage-answering stage)
-      (setf (second (stage-answering stage)) t))
+    (loop for answering in (stage-answering stage)
+          do (setf (second answering) t))
     (loop while (stage-touched stage)
           for native = (pop (stage-touched stage))
           when (mounted-p backend native)
@@ -179,8 +194,7 @@ is the whole of it when the next input comes."
 (defun end-answer (backend)
   "A new input: what the program sets from now on is no answer to the last one, if it had its say."
   (let ((stage (backend-stage backend)))
-    (when (second (stage-answering stage))
-      (setf (stage-answering stage) nil))))
+    (setf (stage-answering stage) (remove-if #'second (stage-answering stage)))))
 
 ;;; ---- for a view that takes this one's place ----
 
@@ -222,7 +236,8 @@ entry is replaced whole; nothing of a secret."
 of a new secret goes."
   ;; one that is new has nothing to forget
   (when (view native :seen)
-    (setf (view native :history) nil)
+    (setf (view native :history) nil
+          (stage-texts-gone-p (backend-stage backend)) t)
     (cond ((native-secrecy native) (report-field backend native))
           (t
            ;; a text that comes in the same commit is no edit of the secret one
@@ -270,3 +285,18 @@ has no room and is not wrapped."
                  (text-room kind props (native-given native) (control-of backend native)
                             context))))
     (values (field-places kind props states room context) room)))
+
+(defun forget-texts (backend)
+  "Keep of what was laid out only the texts of the fields there are: when one of them went, and
+otherwise now and then."
+  (let* ((stage (backend-stage backend)) (context (backend-context backend))
+         (composition (stage-composition stage)))
+    (when (or (stage-texts-gone-p stage) (> (context-laid-out context) +kept-data+))
+      (setf (stage-texts-gone-p stage) nil)
+      (keep-texts context
+                  (loop for native being the hash-values of (stage-natives stage)
+                        when (and (member (native-kind native) +text-kinds+)
+                                  (null (native-secrecy native)))
+                          collect (real-text backend native)
+                          and when (and composition (eq native (composition-native composition)))
+                                collect (getf (composition-states backend native) :composed))))))

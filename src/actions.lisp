@@ -53,6 +53,7 @@ it."
            (when new-p (take-value backend native :change (list value)))
            (when label
              (setf (view native :typed) label)
+             (start-anew native)
              (changed backend native))
            (adopt backend native :user)
            (when new-p (tell backend native :change value)))
@@ -233,8 +234,11 @@ position without."
                                     (rationalize (or (getf props :max) 100)))
                              props))))
         (:number-input
-         (let ((value (or (parse-decimal (shown (getf props :value))) 0)))
-           (change backend native (decimal-text (held (+ value (* steps step)))))))
+         (let* ((value (parse-decimal (shown (getf props :value))))
+                (next (held (+ (or value 0) (* steps step)))))
+           ;; at a bound it stays, however the program writes it
+           (unless (eql next value)
+             (change backend native (decimal-text next)))))
         (:date-input
          ;; ISO days stand in the order of their texts
          (let ((day (parse-day (shown (getf props :value)))))

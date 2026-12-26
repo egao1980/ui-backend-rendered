@@ -79,9 +79,11 @@
                :documentation "The chord of the event before, when it did something but edit.")
    (touched :initform '() :accessor stage-touched
             :documentation "The text fields the program set since the last commit.")
-   (answering :initform nil :accessor stage-answering
-              :documentation "(NATIVE HEARD-P): the field whose edit the program may answer, and
-whether a commit came since; or NIL.")
+   (texts-gone :initform nil :accessor stage-texts-gone-p
+               :documentation "True when a field went, or became a secret: see FORGET-TEXTS.")
+   (answering :initform '() :accessor stage-answering
+              :documentation "(NATIVE HEARD-P)...: the fields whose edits the program may answer, and
+whether a commit came since.")
    (outbox :initform '() :accessor stage-outbox
            :documentation "(NATIVE EVENT VALUE)... the program is still to be told.")
    (window-focused :initform t :accessor stage-window-focused-p)
@@ -308,6 +310,10 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
     ;; the program says what a combobox shows from now on
     (when (and (eq (native-kind native) :combobox) (member prop '(:text :value)))
       (setf (view native :typed) nil))
+    ;; and what a chooser shows, once its path was chosen
+    (when (and (eq prop :directory) (view native :chosen))
+      (setf (view native :path) nil (view native :chosen) nil)
+      (start-anew native))
     (when (eq prop :a11y)
       (setf (stage-secrecy-stale-p stage) t))
     (setf (stage-stale-p stage) t)))
@@ -340,7 +346,10 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
 
 (defmethod ui:backend-destroy ((backend rendered-backend) handle)
   (let ((stage (backend-stage backend)))
-    (walk (lambda (native) (remhash (native-handle native) (stage-natives stage)))
+    (walk (lambda (native)
+            (when (member (native-kind native) +text-kinds+)
+              (setf (stage-texts-gone-p stage) t))
+            (remhash (native-handle native) (stage-natives stage)))
           (find-native backend handle))
     (setf (stage-stale-p stage) t)))
 
@@ -392,12 +401,15 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
     (take-value backend native action payload)
     (when written
       (show-given backend native action)
-      (setf (stage-answering stage) nil)
+      ;; its value is an option
+      (when (and (eq (native-kind native) :combobox) (eq action :change))
+        (start-anew native))
+      (setf (stage-answering stage) (remove native (stage-answering stage) :key #'first))
       (adopt backend native :agent))
     (when (and (eq action :click) (eq (native-kind native) :menu-item))
       (close-menus backend))
     (multiple-value-prog1 (call-next-method)
-      (when written (setf (stage-answering stage) (list native nil)))
+      (when written (expect-answer stage native))
       (settle backend))))
 
 (defmethod ui:backend-focus ((backend rendered-backend) handle)

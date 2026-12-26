@@ -75,7 +75,9 @@ it stays while a menu of the same tree is open."
     (cond ((and (null hit) (eq (view native :button) :cancel))
            (send backend native :cancel))
           ((not (blank-p path))
-           (send backend native :choose (list path))))))
+           (when (send backend native :choose (list path))
+             ;; it shows until the program sets another directory
+             (setf (view native :chosen) t))))))
 
 (define-action (:button-next :button-previous) (backend native hit)
   (let ((step (if (eq action :button-next) 1 -1)))

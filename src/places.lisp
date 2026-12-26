@@ -22,7 +22,9 @@
   (origin 0))                           ; from the left of the measurer's box to the text
 
 (defstruct (paragraph (:copier nil))
-  string direction
+  source                                ; as the field has it
+  string                                ; as it is drawn, character for character
+  direction
   (mixed-p nil)                         ; true when a character goes from right to left
   (rows #())
   (gaps nil))                           ; the ends of its clusters
@@ -53,18 +55,19 @@
 right to left, two values."
   (loop with direction = nil and mixed = nil
         for character across string
-        for class = (unicode:bidi-class character)
-        do (case class
-             (:l (unless direction (setf direction :ltr)))
-             ((:r :al) (unless direction (setf direction :rtl)) (setf mixed t))
-             ((:an :rle :rlo :rli) (setf mixed t)))
+        ;; asking for the class of each of thousands of letters takes longer than to lay them out
+        do (unless (and direction (left-to-right-p character))
+             (case (unicode:bidi-class character)
+               (:l (unless direction (setf direction :ltr)))
+               ((:r :al) (unless direction (setf direction :rtl)) (setf mixed t))
+               ((:an :rle :rlo :rli) (setf mixed t))))
         until (and direction mixed)
         finally (return (values (or direction :ltr) mixed))))
 
 (defun caret-width (context)
   (metric context :line-width))
 
-(defun lay-out-paragraph (context look string width lines-p)
+(defun lay-out-paragraph (context look source width lines-p &aux (string (drawn-text source lines-p)))
   (multiple-value-bind (direction mixed-p)
       (if (both-ways-p context) (directions string) (values :ltr nil))
     (flet ((row (start end)
@@ -72,7 +75,7 @@ right to left, two values."
                                      string
                                      (subseq string start end)))))
       (make-paragraph
-       :string string :direction direction :mixed-p mixed-p
+       :source source :string string :direction direction :mixed-p mixed-p
        :rows
        (if (and lines-p (wrap-width width) (string/= string ""))
            (canvas:with-text-layout
@@ -86,13 +89,8 @@ right to left, two values."
 
 (defun paragraph-table (context key)
   "The paragraphs measured for KEY, a width and a font: string -> PARAGRAPH."
-  (let ((entry (assoc key (context-paragraphs context) :test #'equal)))
-    (unless entry
-      (setf entry (cons key (make-hash-table :test 'equal))))
-    (setf (context-paragraphs context)
-          (let ((others (remove entry (context-paragraphs context))))
-            (cons entry (subseq others 0 (min (length others) (1- +kept-measures+))))))
-    entry))
+  (cdr (or (assoc key (context-paragraphs context) :test #'equal)
+           (first (push (cons key (make-hash-table :test 'equal)) (context-paragraphs context))))))
 
 (defun text-paragraphs (string lines-p)
   "(START . END) of each paragraph of STRING, without its line break."
@@ -104,24 +102,21 @@ right to left, two values."
             until (= index end))
       (list (cons 0 (length string)))))
 
-(defun lay-out-text (context look string width lines-p)
-  (let* ((entry (paragraph-table context (list lines-p width (text-font context look))))
-         (table (cdr entry))
+(defun lay-out-text (context look string width key)
+  (let* ((lines-p (first key)) (table (paragraph-table context key))
          (bounds (text-paragraphs string lines-p))
          (paragraphs
            (map 'vector
                 (lambda (bound)
                   (let ((text (subseq string (car bound) (cdr bound))))
                     (or (gethash text table)
-                        (setf (gethash text table)
-                              (lay-out-paragraph context look text width lines-p)))))
+                        (progn
+                          (incf (context-laid-out context))
+                          (setf (gethash text table)
+                                (lay-out-paragraph context look text width lines-p))))))
                 bounds))
          (rows 0))
-    ;; what was typed over is forgotten now and then
-    (when (> (hash-table-count table) (+ (* 2 (length paragraphs)) +kept-data+))
-      (setf (cdr entry) (make-hash-table :test 'equal))
-      (loop for paragraph across paragraphs
-            do (setf (gethash (paragraph-string paragraph) (cdr entry)) paragraph)))
+    (incf (context-laid-out context))
     (make-places :context context :look look :width width :length (length string)
                  :paragraphs paragraphs :starts (map 'vector #'car bounds)
                  :first-rows (map 'vector (lambda (paragraph)
@@ -130,11 +125,32 @@ right to left, two values."
                                   paragraphs)
                  :row-count rows)))
 
+(defun keep-texts (context strings)
+  "Forget the texts laid out in CONTEXT but for STRINGS, and every paragraph none of them has."
+  (let ((before (context-texts context)) (texts (make-hash-table :test 'eq)))
+    (setf (context-texts context) texts
+          (context-paragraphs context) '()
+          (context-laid-out context) 0)
+    (dolist (string strings)
+      (loop for (key . places) in (setf (gethash string texts) (gethash string before))
+            for table = (paragraph-table context key)
+            do (loop for paragraph across (places-paragraphs places)
+                     do (setf (gethash (paragraph-source paragraph) table) paragraph))))))
+
 (defun text-places (context look string width &key lines-p)
   "The PLACES of STRING wrapped at WIDTH, NIL for not at all. Without LINES-P it is one line, line
 breaks and all."
-  (kept (context string :places lines-p width (text-font context look))
-        (lay-out-text context look string width lines-p)))
+  (let ((key (list lines-p width (text-font context look))))
+    (cdr (or (assoc key (gethash string (context-texts context)) :test #'equal)
+             (let ((new (progn
+                          ;; a run forgets in SETTLE; this is for a context with no run
+                          (when (> (context-laid-out context) +most-paragraphs+)
+                            (keep-texts context '()))
+                          (cons key (lay-out-text context look string width key))))
+                   (others (gethash string (context-texts context))))
+               (setf (gethash string (context-texts context))
+                     (cons new (subseq others 0 (min (length others) (1- +kept-measures+)))))
+               new)))))
 
 ;;; ---- rows ----
 
@@ -179,8 +195,9 @@ cluster before is at the end of the upper row."
 (defun gaps-of (paragraph)
   (or (paragraph-gaps paragraph)
       (setf (paragraph-gaps paragraph)
-            (map 'vector #'cdr (segments :grapheme (paragraph-string paragraph) 0
-                                         (length (paragraph-string paragraph)))))))
+            ;; of the text itself: a CR LF drawn as spaces is one cluster
+            (map 'vector #'cdr (segments :grapheme (paragraph-source paragraph) 0
+                                         (length (paragraph-source paragraph)))))))
 
 (defun row-end-of (places number)
   "The index and the lean of the last caret of a row. Where the text wraps behind white space it is
@@ -348,20 +365,61 @@ X, three values."
       (values (+ start (cell-end cell)) :before)
       (values (+ start (cell-start cell)) :after)))
 
+(defun gap-caret (places number gap way)
+  "The caret of row NUMBER with GAP of its cells to the left of it. It leans on the cell an arrow to
+the WAY has just crossed, or else on the other one; NIL when neither is a place of this row, as
+behind the white space it wraps at."
+  (multiple-value-bind (row paragraph start) (row-of places number)
+    (let ((cells (cells-of places row paragraph)))
+      (flet ((try (at side)
+               (when (< -1 at (length cells))
+                 (multiple-value-bind (index lean) (edge-of (aref cells at) start side)
+                   (when (= number (row-at places index lean))
+                     (return-from gap-caret (values index lean)))))))
+        (if (eq way :right)
+            (progn (try (1- gap) :right) (try gap :left))
+            (progn (try gap :left) (try (1- gap) :right)))
+        nil))))
+
+(defun entrance (places number forward-p)
+  "The caret an arrow enters row NUMBER with, from the row above when FORWARD-P, else from the one
+below: at its edge on screen on the side its paragraph begins or ends at. The white space it wraps
+at is not counted."
+  (multiple-value-bind (row paragraph start) (row-of places number)
+    (multiple-value-bind (index lean)
+        (if forward-p (values (+ start (row-start row)) :after) (row-end-of places number))
+      (let* ((cells (cells-of places row paragraph)) (count (length cells))
+             (left-p (eq forward-p (eq (paragraph-direction paragraph) :ltr))))
+        (if (or (not (paragraph-mixed-p paragraph)) (zerop count))
+            (values index lean)
+            (let* ((last (aref cells (if left-p 0 (1- count))))
+                   (hangs-p (and (not forward-p)
+                                 (= (cell-end last) (row-end row))
+                                 (< index (+ start (row-end row)))))
+                   (inset (if hangs-p 1 0)))
+              (multiple-value-bind (at at-lean)
+                  (gap-caret places number (if left-p inset (- count inset))
+                             (if left-p :left :right))
+                (if at (values at at-lean) (values index lean)))))))))
+
 (defun step-caret (places index lean way)
-  "The caret one cluster on to the WAY. At the edge of a row it goes on in the text."
+  "The caret one cluster on to the WAY. At the edge of a row it goes on to the next or the one before,
+as the paragraph goes."
   (let ((number (row-at places index lean)))
     (multiple-value-bind (row paragraph start) (row-of places number)
       (let* ((cells (cells-of places row paragraph))
              (gap (or (nearest-gap cells (- index start) lean) 0))
-             (next (if (eq way :right) gap (1- gap))))
-        (cond ((< -1 next (length cells)) (edge-of (aref cells next) start way))
-              ((eq (eq way :right) (eq (paragraph-direction paragraph) :ltr))
-               (if (< (1+ number) (places-row-count places))
-                   (values (row-start-of places (1+ number)) :after)
-                   (values index lean)))
-              ((plusp number) (row-end-of places (1- number)))
-              (t (values index lean)))))))
+             (next (if (eq way :right) gap (1- gap)))
+             (forward-p (eq (eq way :right) (eq (paragraph-direction paragraph) :ltr))))
+        (multiple-value-bind (at at-lean)
+            (cond ((not (< -1 next (length cells))) nil)
+                  ((paragraph-mixed-p paragraph)
+                   (gap-caret places number (if (eq way :right) (1+ gap) next) way))
+                  (t (edge-of (aref cells next) start way)))
+          (cond (at (values at at-lean))
+                ((< -1 (if forward-p (1+ number) (1- number)) (places-row-count places))
+                 (entrance places (if forward-p (1+ number) (1- number)) forward-p))
+                (t (values index lean))))))))
 
 ;;; ---- selections ----
 

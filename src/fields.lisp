@@ -103,7 +103,7 @@ program sets another; the path of a file chooser is its own."
     (:combobox (cond ((getf states :typed))
                      ((blank-p (getf props :text)) (chosen-label props))
                      (t (getf props :text))))
-    (:file-chooser (shown (getf states :path (getf props :directory))))
+    (:file-chooser (shown (or (getf states :path) (getf props :directory))))
     (t (shown (getf props :value)))))
 
 (defun field-text (kind props states)

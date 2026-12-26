@@ -35,7 +35,6 @@ clause are, and the caret."
   (let* ((start (min (or start (length text)) (length text)))
          (length (min (or length 0) (- (length text) start)))
          (stage (backend-stage backend)))
-    (end-run native)
     (setf (stage-caret-moved-p stage) t
           (stage-composition stage)
           (make-composition :native native :text text :start start :length length))))
@@ -86,15 +85,20 @@ clause are, and the caret."
           (enter-text backend native text kind))))))
 
 (defmethod handle-event ((name (eql :composition)) backend &key text start length)
-  (let* ((stage (backend-stage backend)) (native (stage-focus stage)))
-    (cond ((string= text "")
-           ;; a text that follows is its commit
-           (when (stage-composition stage)
-             (setf (stage-composition stage) nil
-                   (stage-composed-p stage) t
-                   (stage-caret-moved-p stage) t)))
-          ((takes-text-p backend native)
-           (compose backend native text start length)))))
+  (let* ((stage (backend-stage backend)) (native (stage-focus stage))
+         (composed (remove-if #'surrogate-p text)))
+    (flet ((place (index)
+             ;; INDEX of TEXT in what is left of it
+             (count-if-not #'surrogate-p text :end (min index (length text)))))
+      (cond ((string= composed "")
+             ;; a text that follows is its commit
+             (when (stage-composition stage)
+               (setf (stage-composition stage) nil
+                     (stage-composed-p stage) t
+                     (stage-caret-moved-p stage) t)))
+            ((takes-text-p backend native)
+             (compose backend native composed (and start (place start))
+                      (and start length (- (place (+ start length)) (place start)))))))))
 
 ;;; ---- what the host is told ----
 
