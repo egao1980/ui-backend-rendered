@@ -201,7 +201,7 @@ text field is there."
   (ui:check-ui-thread run 'rendered-undo-counts)
   (let ((native (native-at run key-path)))
     (when (and native (member (native-kind native) +text-kinds+))
-      (let ((history (history-of (run-backend run) native)))
+      (let ((history (history-of native)))
         (if history
             (cons (length (history-undos history)) (length (history-redos history)))
             (cons 0 0))))))

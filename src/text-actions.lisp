@@ -178,7 +178,7 @@ three values."
       (t (enter-edit backend native what)))))
 
 (define-action (:undo :redo) (backend native hit)
-  (let ((history (history-of backend native)))
+  (let ((history (history-of native)))
     (when history
       (multiple-value-bind (text anchor caret)
           (funcall (if (eq action :undo) #'undo-edit #'redo-edit) history

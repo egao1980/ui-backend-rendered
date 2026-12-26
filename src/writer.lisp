@@ -27,7 +27,7 @@
   (and (open-field-p backend native)
        (null (ask (backend-stage backend) (list :refused :edit (native-handle native))))))
 
-(defun history-of (backend native)
+(defun history-of (native)
   "The history of NATIVE, or NIL for a field that has none."
   (cond ((not (member (native-kind native) +typed-kinds+)) nil)
         ((native-secrecy native) (setf (view native :history) nil))
@@ -165,7 +165,7 @@ when the text stays the same."
         (unless (and (= start end) (string= inserted ""))
           (let* ((new (with-range text start end inserted))
                  (after (held-gap new (+ start (length inserted)) secret))
-                 (history (history-of backend native)))
+                 (history (history-of native)))
             (cond ((string= new text) (put-caret backend native after :before))
                   (t (when history
                        (add-edit history
@@ -193,7 +193,7 @@ for the answer of the :PROGRAM to an edit, which is a part of that. After START-
 at all. AUTHOR is :PROGRAM, :AGENT or :USER. CHOICE is (KEY) when an option was chosen: a record
 also when its label was there before."
   (let* ((text (real-text backend native)) (seen (view native :seen))
-         (stage (backend-stage backend)) (history (history-of backend native)))
+         (stage (backend-stage backend)) (history (history-of native)))
     (setf (view native :seen) text)
     (when (and seen (or choice (string/= text seen)))
       (multiple-value-bind (anchor caret) (ends-in native (length seen))

@@ -82,8 +82,8 @@
    (texts-gone :initform nil :accessor stage-texts-gone-p
                :documentation "True when a field went, or became a secret: see FORGET-TEXTS.")
    (answering :initform '() :accessor stage-answering
-              :documentation "(NATIVE HEARD-P)...: the fields whose edits the program may answer, and
-whether a commit came since.")
+              :documentation "(NATIVE HEARD-P GIVEN)...: the fields whose edits the program may answer,
+whether a commit came since, and the :TEXT and :VALUE the program gave before.")
    (outbox :initform '() :accessor stage-outbox
            :documentation "(NATIVE EVENT VALUE)... the program is still to be told.")
    (window-focused :initform t :accessor stage-window-focused-p)
