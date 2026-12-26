@@ -46,6 +46,10 @@ class of the same name. NIL for anything else."
 
 ;;; ---- states ----
 
+(defun part-p (kind part)
+  "True when widgets of KIND have PART."
+  (and (assoc part (cddr (assoc kind +widgets+))) t))
+
 (defun part-group (part)
   "The part that carries the states of PART: a field's text is as focused as its control."
   (case part

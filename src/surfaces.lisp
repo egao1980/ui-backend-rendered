@@ -23,21 +23,23 @@
 
 (define-widget (:menu) (kind props states context)
   (:size (width)
-    (button-size context (part-look context kind props states :title)
-                 (shown (getf props :label))))
+         (let ((look (part-look context kind props states :title)))
+           (values (+ (text-width context look (shown (getf props :label)))
+                      (inset-width (look-padding context look)))
+                   (look-metric context (look context :menu-item) :height))))
   (:items (rectangle)
-    ;; the title of an open menu looks as if the pointer were on it
-    (let* ((states (if (getf states :list) (list* :hover t states) states))
-           (look (part-look context kind props states :title)))
-      (list (unless (empty-rectangle-p rectangle)
-              (make-item :title nil rectangle
-                         :look look :frame t
-                         :content `((:text ,(inset rectangle
-                                                   (sides-only (look-padding context look)))
-                                           ,(shown (getf props :label)) ,look))))
-            (when (getf states :list)
-              (make-item :list nil (getf states :list)
-                         :look (look context :menu) :frame t :layer :float))))))
+          ;; the title of an open menu looks as if the pointer were on it
+          (let* ((states (if (getf states :list) (list* :hover t states) states))
+                 (look (part-look context kind props states :title)))
+            (list (unless (empty-rectangle-p rectangle)
+                    (make-item :title nil rectangle
+                               :look look :frame t
+                               :content `((:text ,(inset rectangle
+                                                         (sides-only (look-padding context look)))
+                                                 ,(shown (getf props :label)) ,look))))
+                  (when (getf states :list)
+                    (make-item :list nil (getf states :list)
+                               :look (look context :menu) :frame t :layer :float))))))
 
 (defun check-mark (context look line)
   "The mark of a checked item, in the padding at the start of LINE."
