@@ -203,7 +203,10 @@ rule is logic-protocol's error with its restart."
     (loop for (nil prop initial-key) in (ui:ui-reported-props class)
           for initial = (and initial-key (assoc initial-key props))
           for cell = (and initial (assoc prop props))
-          when cell do (setf (cdr cell) (cdr initial)))
+          do (cond (cell (setf (cdr cell) (cdr initial)))
+                   ;; the prop of a table that is absent while it is empty
+                   ((and initial (eq prop :selected))
+                    (setf props (append props (list (cons prop (cdr initial))))))))
     props))
 
 (defmethod ui:backend-create ((backend rendered-backend) handle node props)

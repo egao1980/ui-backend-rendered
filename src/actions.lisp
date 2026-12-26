@@ -22,10 +22,11 @@ for a gesture and NIL for a key."))
   "The events the run took while one input event is handled, the last first.")
 
 (defun take-value (backend native event payload)
-  "The native shows what EVENT reports, whether or not the program follows."
-  (let* ((name (second (assoc event (ui:ui-reported-props (native-class native)))))
-         (cell (and payload name (assoc name (native-props native)))))
-    (when cell
+  "The native shows what EVENT reports, whether or not the program follows. A table has no
+:SELECTED until the program gives one; the user's selection is kept all the same."
+  (let ((name (second (assoc event (ui:ui-reported-props (native-class native))))))
+    (when (and payload name
+               (or (eq name :selected) (assoc name (native-props native))))
       (set-prop native name (first payload))
       (setf (stage-stale-p (backend-stage backend)) t))))
 
