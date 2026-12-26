@@ -44,7 +44,7 @@
               (set-difference (closure "ui-backend-impeller/core")
                               (closure "canvas-protocol") :test #'string=)))
   (dolist (name (dependencies "ui-backend-impeller/core"))
-    (ok (member name '("ui-protocol" "canvas-protocol" "ui-layout" "logic-protocol"
+    (ok (member name '("ui-protocol" "canvas-protocol" "cl-stack-unicode" "ui-layout" "logic-protocol"
                        "logic-backend-datalog" "optimize-protocol"
                        "optimize-backend-cassowary" "bordeaux-threads")
                 :test #'string=)
