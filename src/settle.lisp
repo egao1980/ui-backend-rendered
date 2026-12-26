@@ -81,4 +81,5 @@ the run puts back a value the program did not take, but not one it was refused t
     (report-text-input backend)
     (report-caret backend)
     (watch-ranges backend)
-    (forget-texts backend)))
+    (forget-texts backend)
+    (tell-clients backend)))

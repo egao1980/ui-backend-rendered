@@ -95,6 +95,8 @@ whether a commit came since, and the :TEXT and :VALUE the program gave before.")
                 :documentation "True when the host is still to forget a composition.")
    (composed :initform nil :accessor stage-composed-p
              :documentation "True right after a composition ended: a text now is its commit.")
+   (reader :initform nil :accessor stage-reader
+           :documentation "The READER that has what assistive clients were told; NIL until one asks.")
    ;; time
    (now :initform 0 :accessor stage-now)
    (timers :initform '() :accessor stage-timers :documentation "The first due first."))
@@ -299,14 +301,14 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
 
 (defmethod ui:backend-create ((backend rendered-backend) handle node props)
   (let* ((class (class-name (class-of node)))
-         (native (make-native :handle handle :class class :kind (widget-kind class)
+         (native (make-native :handle handle :class class :kind (widget-kind class) :node node
                               :props (shown-props class props))))
     (touch-field backend native)
     (setf (gethash handle (stage-natives (backend-stage backend))) native)))
 
 (defmethod ui:backend-set ((backend rendered-backend) handle prop value node)
-  (declare (ignore node))
   (let ((native (find-native backend handle)) (stage (backend-stage backend)))
+    (setf (native-node native) node)
     (set-prop native prop value)
     (touch-field backend native)
     ;; the program says what a combobox shows from now on

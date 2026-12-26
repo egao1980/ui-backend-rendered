@@ -81,7 +81,7 @@ of the first line, scrolled, SHIFT how far a single line is scrolled and LINE th
 (defun access-direction (direction)
   (if (eq direction :rtl) :right-to-left :left-to-right))
 
-(defun told-line (frame number)
+(defun line-report (frame number)
   "Line NUMBER as RENDERED-TEXT-LINES gives it."
   (let ((places (text-frame-places frame)) (rectangle (line-rectangle frame number)))
     (multiple-value-bind (row paragraph start) (row-of places number)
@@ -103,7 +103,7 @@ in the order of the text. NIL when no text field shows there, and for a secret o
       (let* ((frame (frame-of backend native))
              (total (places-row-count (text-frame-places frame))))
         (loop for number from first below (if count (min total (+ first count)) total)
-              collect (told-line frame number))))))
+              collect (line-report frame number))))))
 
 ;;; ---- characters ----
 
