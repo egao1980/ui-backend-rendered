@@ -20,13 +20,16 @@
 (defun rendered-draw-list (run &optional window capture)
   "The picture of the window as a valid draw list in units, back to front. One window shows
 at a time: for the key path WINDOW of another one the answer is NIL. With CAPTURE it is the
-picture for a reader that is not the person at the window: a secret field shows the same marks
-whatever it holds, and no caret and no selection. Asking changes nothing."
+picture for a reader that is not the person at the window: it has what an agent is told of a
+secret node and of all below it, the same marks for any other text, no caret and no
+selection, and is laid out with these. Asking changes nothing."
   (ui:check-ui-thread run 'rendered-draw-list)
   (let ((backend (run-backend run)))
     (when (or (null window)
               (eq (native-at run window) (stage-window (backend-stage backend))))
-      (window-picture backend capture))))
+      (if capture
+          (call-as-captured backend (lambda () (window-picture backend)))
+          (window-picture backend)))))
 
 (defun rendered-damage (run)
   "The rectangles that changed since the last call, which are then forgotten. They may be
@@ -61,14 +64,19 @@ NIL when it is not shown."
                 (native-states backend native) (native-rectangle native)
                 (backend-context backend)))
 
-(defun rendered-visible-rectangle (run key-path)
+(defun rendered-visible-rectangle (run key-path &optional capture)
   "(X Y WIDTH HEIGHT), the part of the node's rectangle that is seen: what its containers
 scroll away and the window cuts off is not in it. NIL when nothing of it is. What lies over
-it does not count."
+it does not count. With CAPTURE it is the place in RENDERED-DRAW-LIST's capture."
   (ui:check-ui-thread run 'rendered-visible-rectangle)
-  (let ((backend (run-backend run)) (native (native-at run key-path)))
-    (when native
-      (copy-list (visible-part backend native)))))
+  (let ((backend (run-backend run)))
+    (flet ((visible ()
+             (let ((native (native-at run key-path)))
+               (when native
+                 (copy-list (visible-part backend native))))))
+      (if capture
+          (call-as-captured backend #'visible)
+          (visible)))))
 
 (defun rendered-window (run)
   "The key path of the window shown, or NIL."

@@ -12,6 +12,7 @@
   (class nil :read-only t)              ; the node class's name
   (kind nil :read-only t)
   (props '())                           ; an alist, in the order of the ops
+  (secrecy nil)                         ; UI:UI-NODE-SECRECY of it: :OWN, :INSIDE or NIL
   (parent nil)
   (children '())
   (tick 0)                              ; counts the changes of what it shows
@@ -188,8 +189,13 @@ more rows a hidden one is among them: it is mounted, so it is not missing."
     keys))
 
 (defun shown-prop (native name)
-  "The prop NAME of NATIVE as a text that shows."
-  (shown-of (list :a11y (prop native :a11y)) (prop native name)))
+  "The prop NAME of NATIVE as a text that shows. The options of a secret combobox are what the
+person chooses from, as those of a select."
+  (let ((secret (case (native-secrecy native)
+                  (:own t)
+                  (:inside (not (and (eq name :label) (eq (native-kind native) :option)
+                                     (eq (native-kind (row-widget native)) :combobox)))))))
+    (shown-of (when secret '(:a11y (:secret t))) (prop native name))))
 
 (defun row-props (run native)
   "The rows of NATIVE as data. The numbers are said when not all rows are mounted; what the
@@ -227,10 +233,12 @@ program says of its own children is not what a widget needs."
   (print-unreadable-object (composition stream :type t :identity t)))
 
 (defun widget-props (run native)
-  "The props of NATIVE as a widget takes them: a plist, with its rows as data."
+  "The props of NATIVE as a widget takes them: a plist, with its rows as data. What is secret
+by a node above it says so itself."
   (or (native-plist native)
       (setf (native-plist native)
             (append
+             (when (native-secrecy native) (list :a11y '(:secret t)))
              (when (member (native-kind native) '(:listbox :combobox :tree))
                (row-props run native))
              (loop with host = (rendered-backend-host (ui:ui-run-backend run))
