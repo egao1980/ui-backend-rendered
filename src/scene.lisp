@@ -212,7 +212,7 @@ the open menu, the tooltip."
 
 (defun tooltip-rectangle (backend native window)
   (let ((context (backend-context backend)))
-    (multiple-value-bind (width height) (tooltip-size context (prop native :tooltip))
+    (multiple-value-bind (width height) (tooltip-size context (shown-prop native :tooltip))
       (multiple-value-bind (x y)
           (place-under (standing-rectangle backend native) (list width height) window
                        (metric context :gap-xs) context)
@@ -296,14 +296,30 @@ same; a shade and a tooltip are a shape or two."
          (context (entry-context entry)) (rectangle (entry-rectangle entry)))
     (case (entry-layer entry)
       (:shade (filled rectangle (getf (part-look context kind props '() :self) :shade)))
-      (:tooltip (draw-tooltip context (prop native :tooltip) rectangle))
+      (:tooltip (draw-tooltip context (shown-prop native :tooltip) rectangle))
       (t (draw-widget kind props (list* :layer (entry-layer entry) (entry-states entry))
                       rectangle context)))))
 
-(defun window-picture (backend)
-  "The draw list of the window shown."
+(defun captured (entry)
+  "What a capture draws for ENTRY, a secret field: nothing of the text, the caret, the selection,
+the pointer or the place in an open list. NIL for anything else."
+  (let* ((native (entry-native entry)) (kind (native-kind native)))
+    (when (and (secret-p (list :a11y (prop native :a11y)))
+               (or (member kind +text-kinds+) (eq kind :select-input)))
+      (make-entry native (entry-layer entry) (entry-rectangle entry) (entry-clip entry)
+                  (list* :capture t
+                         (loop for (name state) on (entry-states entry) by #'cddr
+                               unless (member name '(:caret :selection :scroll :option
+                                                     :hover :pressed))
+                                 append (list name state)))
+                  (entry-tick entry) (entry-context entry) (entry-ink entry)))))
+
+(defun window-picture (backend &optional capture)
+  "The draw list of the window shown. With CAPTURE that of a picture for a reader, whose own
+entries are not kept: the screen's stay."
   (loop for entry in (stage-entries (backend-stage backend))
-        for operations = (picture backend entry)
+        for other = (and capture (captured entry))
+        for operations = (if other (draw-entry backend other) (picture backend entry))
         append (if (or (null operations) (null (entry-clip entry))
                        (within-p (entry-ink entry) (entry-clip entry)))
                    operations

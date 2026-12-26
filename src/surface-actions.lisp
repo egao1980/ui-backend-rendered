@@ -71,7 +71,7 @@ it stays while a menu of the same tree is open."
         (send backend native :close))))
 
 (define-action (:choose) (backend native hit)
-  (let ((path (text-of backend native)))
+  (let ((path (field-value (native-kind native) (props-of backend native) (native-view native))))
     (cond ((and (null hit) (eq (view native :button) :cancel))
            (send backend native :cancel))
           ((not (blank-p path))

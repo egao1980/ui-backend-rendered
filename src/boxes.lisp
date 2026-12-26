@@ -317,7 +317,7 @@ there as high as the first of ROWS."
                           unless (member (native-kind child) '(:checkbox :switch))
                             when (part-p (native-kind child) :label)
                               maximize (text-width context (look context :label)
-                                                   (shown (prop child :label))))
+                                                   (label-text (native-kind child) (plan-props plan child))))
                     0)))
     (dolist (child children)
       (setf (native-given child)

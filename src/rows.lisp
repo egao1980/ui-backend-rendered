@@ -178,7 +178,7 @@ corners, those at the top only with TOP."
 (define-widget (:option :tree-item) (kind props states context)
   (:size (width)
     (let ((look (part-look context kind props states :self)))
-      (values (+ (text-width context look (shown (getf props :label)))
+      (values (+ (text-width context look (shown-of props (getf props :label)))
                  (inset-width (look-padding context look)))
               (+ (line-height context look) (inset-height (look-padding context look))))))
   (:items (rectangle)
@@ -187,13 +187,13 @@ corners, those at the top only with TOP."
                        :look look :frame t
                        :content `((:text ,(inset rectangle (sides-only
                                                             (look-padding context look)))
-                                         ,(shown (getf props :label)) ,look)))))))
+                                         ,(shown-of props (getf props :label)) ,look)))))))
 
 ;;; ---- code ----
 
 (defun code-lines (context props)
   "The lines of a code block, without their ends."
-  (let ((text (shown (getf props :text))))
+  (let ((text (shown-of props (getf props :text))))
     (kept (context text :code)
           (loop for start = 0 then (1+ end)
                 for end = (position #\Newline text :start start)
@@ -257,7 +257,10 @@ corners, those at the top only with TOP."
            (pairs (getf props :pairs))
            (line (part-line context kind props states :value)))
       (values (+ (pair-columns kind props states 0 context) (look-metric context look :column-gap)
-                 (widest context (part-look context kind props states :value) pairs 'pair-value))
+                 (let ((look (part-look context kind props states :value)))
+                   (if (secret-p props)
+                       (text-width context look +marks+)
+                       (widest context look pairs 'pair-value))))
               (+ (* line (length pairs))
                  (* (look-metric context look :gap) (max 0 (1- (length pairs))))))))
   (:items (rectangle)
@@ -273,5 +276,5 @@ corners, those at the top only with TOP."
               collect (text-item :key index (list x top (min keys width) line) (shown key)
                                  (part-look context kind props states :key))
               collect (text-item :value index (list (- (+ x width) values) top values line)
-                                 (shown value)
+                                 (shown-of props value)
                                  (part-look context kind props states :value)))))))

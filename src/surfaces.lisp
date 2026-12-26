@@ -156,7 +156,7 @@
            (room (when width (max 1 (- width (inset-width insets))))))
       (multiple-value-bind (text-width text-height)
           (text-extent context (part-look context kind props states :message)
-                       (shown (getf props :text)) room)
+                       (shown-of props (getf props :text)) room)
         (multiple-value-bind (buttons-width buttons-height)
             (button-row-size context kind props states (alert-parts props))
           (values (+ (inset-width insets)
@@ -180,7 +180,7 @@
                         (part-look context kind props states :title)
                         :color (getf look :title))
              (text-item :message nil (inset message (list 0 0 below 0))
-                        (shown (getf props :text))
+                        (shown-of props (getf props :text))
                         (part-look context kind props states :message) :wrap t)
              (button-row context kind props states inside parts)))))
 

@@ -54,11 +54,17 @@
                 (list left (+ top row (metric context :gap-xs)) room
                       (- hint (metric context :gap-xs))))))))
 
+(defun label-text (kind props)
+  "The label of a field is its name; that of a progress is what it says."
+  (if (eq kind :progress)
+      (shown-of props (getf props :label))
+      (shown (getf props :label))))
+
 (defun field-size (kind props states context)
   (let* ((labelled (not (blank-p (getf props :label))))
          (label (if labelled
                     (text-width context (part-look context kind props states :label)
-                                (getf props :label))
+                                (label-text kind props))
                     0))
          (line (if labelled (part-line context kind props states :label) 0))
          (control (control-height kind props states context))
@@ -73,7 +79,7 @@
 (defun labelled (kind props states context label hint &rest items)
   "ITEMS, a list's elements and at last a list, between the label and the hint of a field."
   (append (when label
-            (list (text-item :label nil label (shown (getf props :label))
+            (list (text-item :label nil label (label-text kind props)
                              (part-look context kind props states :label))))
           (apply #'list* items)
           (when hint
@@ -82,9 +88,6 @@
 
 ;;; ---- the text in a control ----
 
-(defun secret-p (props)
-  (getf (getf props :a11y) :secret))
-
 (defun chosen-label (props)
   (let ((option (find (getf props :value) (getf props :options)
                       :key #'option-key :test #'equal)))
@@ -92,19 +95,23 @@
           (option (shown (option-label option)))
           (t (shown (getf props :value))))))
 
+(defun field-value (kind props states)
+  "The text a control holds."
+  (case kind
+    (:select-input (chosen-label props))
+    (:combobox (if (blank-p (getf props :text))
+                   (chosen-label props)
+                   (getf props :text)))
+    (:file-chooser (shown (getf states :path (getf props :directory))))
+    (t (shown (getf props :value)))))
+
 (defun field-text (kind props states)
-  "The text in the control, without its placeholder: what the caret moves in. A secret is
-bullets, here and so everywhere."
-  (let ((text (case kind
-                (:select-input (chosen-label props))
-                (:combobox (if (blank-p (getf props :text))
-                               (chosen-label props)
-                               (getf props :text)))
-                (:file-chooser (shown (getf states :path (getf props :directory))))
-                (t (shown (getf props :value))))))
-    (if (secret-p props)
-        (make-string (length text) :initial-element #\•)
-        text)))
+  "The text in the control, without its placeholder: what the caret moves in. Of a secret the
+person sees a mark for each character, and a :CAPTURE has the marks of any secret."
+  (let ((text (field-value kind props states)))
+    (if (and (secret-p props) (not (getf states :capture)))
+        (make-string (length text) :initial-element (char +marks+ 0))
+        (shown-of props text))))
 
 (defun arrow-room (kind context)
   "The width the arrows of a control take at its right end, or NIL."

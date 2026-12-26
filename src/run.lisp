@@ -17,14 +17,16 @@
 (defun path-of (run native)
   (and native (key-path run native)))
 
-(defun rendered-draw-list (run &optional window)
+(defun rendered-draw-list (run &optional window capture)
   "The picture of the window as a valid draw list in units, back to front. One window shows
-at a time: for the key path WINDOW of another one the answer is NIL."
+at a time: for the key path WINDOW of another one the answer is NIL. With CAPTURE it is the
+picture for a reader that is not the person at the window: a secret field shows the same marks
+whatever it holds, and no caret and no selection. Asking changes nothing."
   (ui:check-ui-thread run 'rendered-draw-list)
   (let ((backend (run-backend run)))
     (when (or (null window)
               (eq (native-at run window) (stage-window (backend-stage backend))))
-      (window-picture backend))))
+      (window-picture backend capture))))
 
 (defun rendered-damage (run)
   "The rectangles that changed since the last call, which are then forgotten. They may be

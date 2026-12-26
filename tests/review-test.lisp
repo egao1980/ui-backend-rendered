@@ -1240,3 +1240,185 @@ ANSWER the program mounts what is asked for."
     (ok (or (documentation symbol 'function) (documentation symbol 'type)
             (documentation symbol 'variable))
         (string symbol))))
+
+;;; ---- secrets (ui-backend-impeller#1) ----
+
+(defparameter *marks* (make-string 8 :initial-element (code-char #x2022))
+  "What a secret shows where its length must not be told.")
+
+(defparameter *short-secret* "hunter2")
+(defparameter *long-secret*
+  (format nil "hunter2 and a good deal more of it than that~%on two lines"))
+
+(defun secret-options (secret)
+  (list :key "s" :a11y (when secret '(:secret t))))
+
+(defun shown-secret (kind text &optional (secret t))
+  "A node of KIND, key \"s\", that shows TEXT."
+  (flet ((make (function &rest arguments)
+           (apply function (append arguments (secret-options secret)))))
+    (ecase kind
+      (:text (make #'ui:text text))
+      (:heading (make #'ui:heading text))
+      (:link (make #'ui:link text :href "#x"))
+      (:badge (make #'ui:badge text))
+      (:code-block (make #'ui:code-block text))
+      (:alert (make #'ui:alert text :title "Title"))
+      (:progress (make #'ui:progress :label text :value (/ 1 (length text))))
+      (:kv-list (make #'ui:kv-list (list (cons "Key" text))))
+      (:table (make #'ui:table (list (list text)) (list (canvas:column "C" #'first :name "c"))))
+      (:icon (make #'ui:icon "no-such-icon" :label text))
+      (:image (make #'ui:image "no-such-image" :alt text)))))
+
+(defun with-neighbours (node)
+  "NODE, key \"s\", with one text at its right and one below; what floats is the window's."
+  (let ((right (ui:text "Right" :key "right")) (below (ui:text "Below" :key "below")))
+    (if (typep node '(or ui:alert ui:file-chooser))
+        (window-of right below node)
+        (window-of (ui:stack (list node right) :direction :horizontal :key "row") below))))
+
+(defun secret-path (kind)
+  "Where WITH-NEIGHBOURS puts a node of KIND."
+  (of (if (eq kind :file-chooser) '("s") '("row" "s"))))
+
+(deftest-parametrize a-secret-text-is-eight-marks
+    ((kind) :ids ("text" "heading" "link" "badge" "code-block" "alert" "progress" "kv-list"
+                  "table" "icon" "image")
+     (:text) (:heading) (:link) (:badge) (:code-block) (:alert) (:progress) (:kv-list)
+     (:table) (:icon) (:image))
+  (let ((run (start (with-neighbours (shown-secret kind *short-secret*))))
+        (other (start (with-neighbours (shown-secret kind *long-secret*)))))
+    (ok (shows-p (start (with-neighbours (shown-secret kind *short-secret* nil))) "hunter2")
+        "without the mark it is read")
+    (ok (not (shows-p run "hunter2")))
+    (ok (member *marks* (texts (picture run)) :test #'equal))
+    (ok (equal (picture run) (picture other)) "neither it nor its neighbours tell the length")
+    (ok (equal (core:rendered-damage run) (core:rendered-damage other)))
+    (ok (equal (core:rendered-layout-report run) (core:rendered-layout-report other)))))
+
+(deftest the-title-of-a-secret-alert-stays
+  (let ((run (start (window-of (shown-secret :alert "hunter2")))))
+    (ok (shows-p run "Title"))
+    (ok (shows-p run *marks*))))
+
+(deftest a-secret-widget-without-a-run
+  (ok (equal (list *marks*)
+             (texts (draw :badge '(:text "hunter2" :a11y (:secret t)) '() '(0 0 100 18))))))
+
+(deftest a-secret-row-and-a-secret-tooltip
+  (let ((run (start (window-of (ui:listbox (list (ui:option "plain" :key "p")
+                                                 (ui:option "hunter2" :key "s" :a11y '(:secret t)))
+                                           :key "l")
+                               (ui:tree (list (ui:tree-item "hunter2" '() :key "i" :a11y '(:secret t)))
+                                        :key "tree")
+                               (ui:button "B" :key "b" :tooltip "hunter2" :a11y '(:secret t))))))
+    (multiple-value-bind (x y) (centre run (of '("b")))
+      (input run :pointer-move :x x :y y)
+      (advance run 2))
+    (ok (shows-p run "plain"))
+    (ok (not (shows-p run "hunter2")))
+    (ok (= 3 (count *marks* (texts (picture run)) :test #'equal)) "two rows and the tooltip")))
+
+(defun secret-field (kind text)
+  "A field of KIND, key \"s\", that holds TEXT, or nothing for NIL."
+  (flet ((make (function &rest arguments)
+           (apply function (append arguments (secret-options t)))))
+    (ecase kind
+      (:text-input (make #'ui:text-input "n" :label "L" :value text :placeholder "Holder"))
+      (:textarea (make #'ui:textarea "n" :label "L" :value text :rows 3))
+      (:number-input (make #'ui:number-input "n" :label "L" :value text))
+      (:date-input (make #'ui:date-input "n" :label "L" :value text))
+      (:select-input (make #'ui:select-input "n" (list (cons "k" (or text "")))
+                           :label "L" :value (and text "k")))
+      (:combobox (make #'ui:combobox "n" (list (ui:option "one" :key "o")) :label "L" :text text))
+      (:file-chooser (make #'ui:file-chooser :directory text :on-choose :chosen)))))
+
+(defparameter *many-lines*
+  (format nil "~{~A~%~}" (loop for index below 30 collect (format nil "hunter~D" index))))
+
+(deftest-parametrize a-capture-does-not-tell-the-length
+    ((kind text) :ids ("text-input" "textarea" "number-input" "date-input" "select-input"
+                       "combobox" "file-chooser")
+     (:text-input "hunter2") (:textarea nil) (:number-input "1234567")
+     (:date-input "2026-12-26") (:select-input "hunter2") (:combobox "hunter2")
+     (:file-chooser "/hunter2"))
+  (flet ((captured (text &optional select)
+           (let ((run (start (with-neighbours (secret-field kind text))))
+                 (path (secret-path kind)))
+             (press run "Tab" "Shift+Tab")
+             (when select (press run "Ctrl+a"))
+             (core:rendered-damage run)
+             (flet ((standing ()
+                      (list (picture run) (core:rendered-counts run)
+                            (core:rendered-text-selection run path)
+                            (core:rendered-scroll run path) (core:rendered-focus run))))
+               (let* ((before (standing)) (capture (core:rendered-draw-list run nil t)))
+                 (ok (equal before (standing)) "the screen is as it was")
+                 (ok (null (core:rendered-damage run)))
+                 capture)))))
+    (let* ((text (or text *many-lines*)) (capture (captured text)))
+      (ok (= 1 (count *marks* (texts capture) :test #'equal)))
+      (ok (equal capture (captured text t)) "no selection")
+      (ok (equal capture (captured "7")) "no length")
+      (ok (equal capture (captured nil)) "not even whether there is any"))))
+
+(deftest-parametrize the-person-sees-a-mark-a-character
+    ((kind text) :ids ("text-input" "number-input" "date-input" "select-input" "combobox")
+     (:text-input "hunter2") (:number-input "123") (:date-input "2026-12-26")
+     (:select-input "hunter2") (:combobox "hunter2"))
+  (let ((run (start (window-of (secret-field kind text)))))
+    (ok (not (shows-p run text)))
+    (ok (member (make-string (length text) :initial-element (code-char #x2022))
+                (texts (picture run)) :test #'equal))))
+
+(deftest an-open-list-of-a-secret-in-a-capture
+  (let ((run (start (window-of (ui:select-input "n" (many-options 40)
+                                                :key "s" :a11y '(:secret t))))))
+    (click run (of '("s")) :part :arrow)
+    (let ((opened (core:rendered-draw-list run nil t)))
+      (apply #'press run (loop repeat 30 collect "ArrowDown"))
+      (ok (not (equal opened (picture run))) "the person sees where the keys are")
+      (ok (equal opened (core:rendered-draw-list run nil t)) "a capture does not"))))
+
+(deftest a-capture-of-what-is-no-secret
+  (let ((run (start (window-of (ui:text-input "n" :key "n" :value "plain")))))
+    (press run "Ctrl+a")
+    (ok (equal (picture run) (core:rendered-draw-list run nil t)))))
+
+(deftest-parametrize a-secret-is-not-taken-out
+    ((kind text) :ids ("text-input" "textarea" "number-input" "date-input" "combobox")
+     (:text-input "hunter2") (:textarea "hunter2") (:number-input "1234567")
+     (:date-input "2026-12-26") (:combobox "hunter2"))
+  (let* ((host (core:make-recording-host))
+         (program (window-of (secret-field kind text)))
+         (run (start program :host host))
+         (path (of '("s"))))
+    (destructuring-bind (x y width height) (core:rendered-rectangle run path :text)
+      (let ((middle (+ y (/ (min height 20) 2))))
+        (input run :pointer-down :x (+ x 1) :y middle :button :left :clicks 1)
+        (input run :pointer-move :x (+ x (/ width 2)) :y middle)
+        (input run :pointer-up :x (+ x (/ width 2)) :y middle :button :left :clicks 1)))
+    (press run "Ctrl+c" "Ctrl+x")
+    (press run "Ctrl+a")
+    (let ((selection (core:rendered-text-selection run path)))
+      (ok (/= (car selection) (cdr selection)) "something is selected"))
+    (press run "Ctrl+c" "Ctrl+x")
+    (ok (null (core:host-clipboard-text host)))
+    (ok (notany (lambda (call) (eq (first call) :clipboard)) (core:recording-host-calls host)))
+    (ok (null (program-log program)) "nothing is cut")))
+
+(deftest an-explanation-has-no-secret
+  (dolist (kind '(:text-input :textarea :number-input :combobox :select-input))
+    (let* ((run (start (window-of (secret-field kind "1234567")))) (path (of '("s"))))
+      (multiple-value-bind (x y) (centre run path :control)
+        (dolist (event (list (list :pointer-down :x x :y y :button :left :clicks 1)
+                             '(:key :chord "Ctrl+c") '(:key :chord "Ctrl+x")
+                             '(:key :chord "ArrowDown")))
+          (ok (not (search "1234567" (prin1-to-string (core:rendered-explain run event))))
+              (format nil "~A ~A" kind event)))))))
+
+(deftest a-secret-path-is-chosen-as-it-is
+  (let ((run (start (window-of (secret-field :file-chooser "/hunter2")))))
+    (ok (not (shows-p run "hunter2")))
+    (ok (equal (list (list (of '("s")) :choose '("/hunter2")))
+               (click run (of '("s")) :part :choose)))))

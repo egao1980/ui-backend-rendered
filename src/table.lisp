@@ -50,17 +50,18 @@
          (cell-pad (inset-width (look-padding context cell)))
          (columns (getf props :columns))
          (rows (getf props :rows)))
-    (kept (context rows :columns columns)
-          (loop with sample = (sampled-rows rows)
-                for column in columns
-                for index from 1
-                collect (reduce #'max sample
-                                :key (lambda (row)
-                                       (+ cell-pad
-                                          (text-width context cell (shown (nth index row)))))
-                                :initial-value (+ header-pad
-                                                  (text-width context header
-                                                              (shown (getf column :header)))))))))
+    (kept (context rows :columns columns (secret-p props))
+      (loop with sample = (sampled-rows rows)
+            for column in columns
+            for index from 1
+            collect (reduce #'max sample
+                            :key (lambda (row)
+                                   (+ cell-pad
+                                      (text-width context cell
+                                                  (shown-of props (nth index row)))))
+                            :initial-value (+ header-pad
+                                              (text-width context header
+                                                          (shown (getf column :header)))))))))
 
 (defun column-edges (context props left width)
   "The left edge of each column, and the right edge of the last. Room to spare is shared
@@ -130,7 +131,7 @@ equally; with too little every column gives up the same part of its width."
                   collect (make-item :cell (list index number) place
                                      :look cell :clip clip
                                      :content `((:text ,(inset place (look-padding context cell))
-                                                       ,(shown value) ,cell
+                                                       ,(shown-of props value) ,cell
                                                        :align ,(column-align column)))))))))
 
 (defun pager-items (kind props states context rectangle)

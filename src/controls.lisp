@@ -134,11 +134,12 @@ with all options under the control, or above it when :OPEN is :ABOVE."
 ;;; ---- a value on a line ----
 
 (defun value-fraction (kind props)
-  "Where the value stands between the ends, 0 to 1. A progress without one is a third."
+  "Where the value stands between the ends, 0 to 1. A progress without one, or with a secret
+one, is a third."
   (let* ((low (or (getf props :min) 0))
          (high (or (getf props :max) (if (eq kind :progress) 1 100)))
          (value (getf props :value)))
-    (cond ((and (null value) (eq kind :progress)) (/ (+ 1 2)))
+    (cond ((and (eq kind :progress) (or (null value) (secret-p props))) (/ (+ 1 2)))
           ((<= high low) 0)
           (t (clamp (/ (- (rational (or value low)) (rational low))
                        (- (rational high) (rational low)))

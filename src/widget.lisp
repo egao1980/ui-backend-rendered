@@ -112,6 +112,17 @@ others.")
         ((stringp value) value)
         (t (princ-to-string value))))
 
+(defparameter +marks+ "••••••••"
+  "What stands for a secret where its length must not be told either.")
+
+(defun secret-p (props)
+  (getf (getf props :a11y) :secret))
+
+(defun shown-of (props value)
+  "VALUE as the text a widget with PROPS shows. A secret is always the same marks, also when it
+is empty."
+  (if (secret-p props) +marks+ (shown value)))
+
 (defun blank-p (value)
   (string= (shown value) ""))
 

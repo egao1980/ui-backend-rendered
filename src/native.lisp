@@ -184,6 +184,10 @@ more rows a hidden one is among them: it is mounted, so it is not missing."
           do (push (ui:ui-handle-key run (native-handle each)) keys))
     keys))
 
+(defun shown-prop (native name)
+  "The prop NAME of NATIVE as a text that shows."
+  (shown-of (list :a11y (prop native :a11y)) (prop native name)))
+
 (defun row-props (run native)
   "The rows of NATIVE as data. The numbers are said when not all rows are mounted; what the
 program says of its own children is not what a widget needs."
@@ -197,13 +201,13 @@ program says of its own children is not what a widget needs."
                (list :items
                      (loop for row in natives
                            for path = (row-path run row)
-                           collect (list (prop row :label) (length path) (prop row :expanded)
+                           collect (list (shown-prop row :label) (length path) (prop row :expanded)
                                          :key path
                                          :leaf (not (opens-p row)))))
                (list :options
                      (loop for row in natives
                            collect (cons (ui:ui-handle-key run (native-handle row))
-                                         (prop row :label))))))))
+                                         (shown-prop row :label))))))))
 
 (defun host-chord (host chord)
   "The chord of a key press that CHORD, as a program writes it, stands for on HOST, or NIL."

@@ -6,17 +6,17 @@
 
 (define-widget (:text) (kind props states context)
   (:size (width)
-    (text-extent context (part-look context kind props states :self)
-                 (shown (getf props :string)) width))
+         (text-extent context (part-look context kind props states :self)
+                      (shown-of props (getf props :string)) width))
   (:items (rectangle)
-    (list (text-item :self nil rectangle (shown (getf props :string))
-                     (part-look context kind props states :self) :wrap t))))
+          (list (text-item :self nil rectangle (shown-of props (getf props :string))
+                           (part-look context kind props states :self) :wrap t))))
 
 (defun line-label (kind props)
   "The text of a widget that is one line of text."
-  (shown (ecase kind
-           (:heading (getf props :text))
-           (:link (getf props :label)))))
+  (shown-of props (ecase kind
+                    ((:heading :badge) (getf props :text))
+                    (:link (getf props :label)))))
 
 (define-widget (:heading :link) (kind props states context)
   (:size (width)
@@ -51,11 +51,10 @@
 
 (define-widget (:badge) (kind props states context)
   (:size (width)
-    (button-size context (part-look context kind props states :self)
-                 (shown (getf props :text))))
+         (button-size context (part-look context kind props states :self) (line-label kind props)))
   (:items (rectangle)
-    (list (button-item context (part-look context kind props states :self) :self nil
-                       rectangle (shown (getf props :text))))))
+          (list (button-item context (part-look context kind props states :self) :self nil
+                             rectangle (line-label kind props)))))
 
 ;;; ---- lines ----
 
@@ -86,7 +85,7 @@
   (:size (width)
     (let ((room (metric context :gap-m)))
       (multiple-value-bind (text-width text-height)
-          (text-extent context nil (shown (getf props :alt)))
+          (text-extent context nil (shown-of props (getf props :alt)))
         (values (or (getf props :width) (+ text-width room room))
                 (or (getf props :height) (+ text-height room room))))))
   (:items (rectangle)
@@ -99,7 +98,7 @@
                            :look (list :border (token context :line)) :frame t
                            :content `((:text ,(inset rectangle
                                                      (even-insets (metric context :line-width)))
-                                             ,(shown (getf props :alt)) nil
+                                             ,(shown-of props (getf props :alt)) nil
                                              :align :center))))))))
 
 (defun icon-side (context look)
@@ -107,7 +106,7 @@
   (snap context (* (token context :text) (getf look :size))))
 
 (defun icon-label (props)
-  (shown (or (getf props :label) (getf props :name))))
+  (shown-of props (or (getf props :label) (getf props :name))))
 
 (define-widget (:icon) (kind props states context)
   (:size (width)
