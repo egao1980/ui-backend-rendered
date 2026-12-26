@@ -1,0 +1,147 @@
+(in-package #:ui-backend-rendered)
+
+;;; What is secret, and what a capture shows of it (#6).
+;;;
+;;; A node is secret when it, or a node above it, is marked :A11Y (:SECRET T); the run says
+;;; so (UI:UI-NODE-SECRECY). On the screen the widgets put marks for the text a node shows or
+;;; holds, and the person keeps the labels. A capture is read by agents: it is laid out and
+;;; drawn from copies of the natives, which hold what an agent is told (UI:UI-TOLD-PROP) and
+;;; the same few marks for everything else, so no size and no place tells a length. The
+;;; screen's own natives are not touched.
+
+(defun note-secrecy (backend)
+  "Ask the run again which natives are secret, after a mark or a place in the tree changed."
+  (let ((stage (backend-stage backend)) (run (backend-run backend)) (any nil))
+    (when (stage-secrecy-stale-p stage)
+      (dolist (root (stage-roots stage))
+        (walk (lambda (native)
+                (let ((secrecy (ui:ui-node-secrecy run (native-handle native))))
+                  (when secrecy (setf any t))
+                  (unless (eq secrecy (native-secrecy native))
+                    (setf (native-secrecy native) secrecy)
+                    (changed backend native))))
+              root))
+      (setf (stage-secret-p stage) any
+            (stage-secrecy-stale-p stage) nil))))
+
+;;; ---- what a capture has in place of a prop ----
+
+(defparameter +placing-props+
+  '((:gap . (member :none :s :m :l)) (:columns . integer) (:rows . integer)
+    (:width . real) (:height . real) (:min-width . real) (:min-height . real)
+    (:position . real) (:ordered . (eql t)) (:anchor . t))
+  "The props that say where a node stands and hold no text, each with the type of what it says.
+An :ANCHOR is a key, and keys are public.")
+
+(defparameter +choice-props+
+  '(:value :selected :active :sort :page :page-count :min :max :step :kind
+    :name :source :series :x-axis :y-axis)
+  "The hidden props a capture draws nothing for, not even that there is something: what was
+chosen or typed (a field has its marks anyway), and what picks a picture.")
+
+(defun marked-value (name value)
+  "VALUE of the hidden prop NAME with marks for its texts. One entry stands for all of a list."
+  (if (consp value)
+      (case name
+        ((:options :pairs) (list (cons +marks+ +marks+)))
+        (:tabs (list (cons (option-key (first value)) +marks+)))
+        (:buttons (list (list +marks+)))
+        (:columns (list (list :header +marks+)))
+        (:rows (list (list +marks+ +marks+)))
+        (t +marks+))
+      +marks+))
+
+(defun told-props (run native)
+  "The props of the secret NATIVE as a capture draws them."
+  (loop with kind = (native-kind native)
+        for (name . value) in (native-props native)
+        for told = (ui:ui-told-prop run (native-handle native) name value)
+        for placing = (assoc name +placing-props+)
+        if (eq name :a11y)
+          collect (cons name '(:secret t))
+        else if (or (not (eq told :redacted))
+                    (and placing value (typep value (cdr placing))))
+          collect (cons name value)
+        ;; neither on nor off
+        else if (eq name :checked)
+          collect (cons name (when (member kind '(:checkbox :switch)) :mixed))
+        else if (not (or (member name +choice-props+)
+                         (and (eq kind :combobox) (eq name :text))))
+          collect (cons name (marked-value name value))))
+
+;;; ---- the copy ----
+
+(defun told-native (run native)
+  "A copy of NATIVE for a capture, with no parent and no children yet."
+  (let* ((secret (native-secrecy native)) (kind (native-kind native))
+         (chart-p (and secret (eq kind :chart))))
+    (make-native :handle (native-handle native)
+                 :class (native-class native)
+                 ;; an empty frame of its size stands for a chart
+                 :kind (if chart-p :image kind)
+                 :props (append (when chart-p (list (cons :alt +marks+)))
+                                (if secret (told-props run native) (native-props native)))
+                 :secrecy secret
+                 :tick (native-tick native)
+                 ;; where the user is in a list or a text is about what is in it
+                 :view (cond ((not secret) (copy-list (native-view native)))
+                             ((and (native-viewport-path native) (view native :scroll))
+                              (list :scroll (view native :scroll)))))))
+
+(defun told-stage (backend)
+  "A copy of the stage for a capture, not laid out."
+  (let* ((stage (backend-stage backend)) (run (backend-run backend))
+         (told (make-instance 'stage :program (stage-program stage)))
+         (natives (stage-natives told)))
+    (labels ((copy (native)
+               (and native
+                    (let ((handle (native-handle native)))
+                      (or (gethash handle natives)
+                          (setf (gethash handle natives) (told-native run native))))))
+             (copy-hit (hit)
+               (and hit (hit-native hit) (null (native-secrecy (hit-native hit)))
+                    (make-hit (copy (hit-native hit)) (hit-part hit) (hit-index hit)
+                              (hit-x hit) (hit-y hit) (hit-modifiers hit)))))
+      (loop for native being the hash-values of (stage-natives stage)
+            for copy = (copy native)
+            do (setf (native-parent copy) (copy (native-parent native))
+                     (native-children copy) (mapcar #'copy (native-children native))))
+      (setf (stage-capture-p told) t
+            (stage-roots told) (mapcar #'copy (stage-roots stage))
+            (stage-window told) (copy (stage-window stage))
+            (stage-focus told) (copy (stage-focus stage))
+            (stage-focus-shown-p told) (stage-focus-shown-p stage)
+            (stage-hover told) (copy-hit (stage-hover stage))
+            (stage-pressed told) (copy-hit (stage-pressed stage))
+            (stage-open-menu told) (copy (stage-open-menu stage))
+            (stage-menu-anchor told) (copy (stage-menu-anchor stage))
+            (stage-open-list told) (copy (stage-open-list stage))
+            (stage-tooltip told) (copy (stage-tooltip stage))))
+    told))
+
+(defun captured (entry)
+  "ENTRY as a capture draws it: of a secret without the caret and the selection."
+  (if (native-secrecy (entry-native entry))
+      (make-entry (entry-native entry) (entry-layer entry) (entry-rectangle entry)
+                  (entry-clip entry)
+                  (list* :capture t
+                         (loop for (name state) on (entry-states entry) by #'cddr
+                               unless (member name '(:caret :selection))
+                                 append (list name state)))
+                  (entry-tick entry) (entry-context entry) (entry-ink entry))
+      entry))
+
+(defun call-as-captured (backend function)
+  "What FUNCTION answers while the stage of BACKEND is as a capture shows it. The stage itself
+serves when nothing in it is secret."
+  (let ((stage (backend-stage backend)))
+    (if (not (stage-secret-p stage))
+        (funcall function)
+        (unwind-protect
+             (progn
+               (setf (backend-stage backend) (told-stage backend))
+               (arrange-window backend)
+               (setf (stage-entries (backend-stage backend))
+                     (mapcar #'captured (make-entries backend)))
+               (funcall function))
+          (setf (backend-stage backend) stage)))))

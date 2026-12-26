@@ -146,9 +146,10 @@ at the width it has now. A text that is as large as the one before is no new lay
 
 (defun note-offset (backend native)
   "Report the offset of NATIVE, for a view that takes this one's place."
-  (let ((run (backend-run backend)))
-    (ui:ui-report-restoration run :display
-                              (list (list (key-path run native) :scroll (offset native))))))
+  (unless (stage-capture-p (backend-stage backend))
+    (let ((run (backend-run backend)))
+      (ui:ui-report-restoration run :display
+                                (list (list (key-path run native) :scroll (offset native)))))))
 
 (defun hold-offsets (backend)
   "Hold every offset. True when one changed."
