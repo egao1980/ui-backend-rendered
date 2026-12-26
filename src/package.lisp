@@ -1,7 +1,7 @@
 (defpackage #:ui-backend-rendered
   (:documentation "Drawn widgets for ui-protocol, with no native code. The contracts are
-\"UI3 contract, the core (ui-backend-rendered)\" and \"UI4 contract (text input)\" in cl-stack's
-docs/capabilities/ui.md.")
+\"UI3 contract, the core (ui-backend-rendered)\", \"UI4 contract (text input)\" and \"UI5 contract,
+the core (accessibility as data)\" in cl-stack's docs/capabilities/ui.md.")
   (:use #:cl)
   (:local-nicknames (#:ui #:stack-ui)
                     (#:canvas #:canvas-protocol)
@@ -19,7 +19,7 @@ docs/capabilities/ui.md.")
    #:rendered-host #:host-capabilities #:host-request-redraw #:host-set-cursor
    #:host-clipboard-text #:host-scale-factor #:host-appearance #:host-theme #:host-measurer
    #:host-place-input-method #:host-set-text-input #:host-cancel-composition
-   #:host-platform
+   #:host-platform #:host-accessibility-changed
    #:recording-host #:make-recording-host #:recording-host-calls #:reset-recording-host
    ;; a run: input, picture, and what an agent or a test reads
    #:rendered-input #:rendered-explain
@@ -28,11 +28,14 @@ docs/capabilities/ui.md.")
    #:rendered-surface
    #:rendered-focus #:rendered-focus-order #:rendered-hover #:rendered-cursor
    #:rendered-text-selection #:rendered-caret-rectangle #:rendered-selection-rectangles
+   #:rendered-text-lines
    #:rendered-composition #:rendered-undo-counts
    #:rendered-scroll #:rendered-layout-report #:rendered-snapshot
+   ;; a run for an assistive client
+   #:rendered-accessibility-tree #:rendered-accessibility-update #:rendered-accessibility-act
    ;; one widget, with no run
    #:draw-context #:make-draw-context #:draw-context-theme #:draw-context-scheme
    #:draw-context-measurer #:draw-context-scale #:draw-context-images
    #:draw-widget #:widget-size #:widget-parts #:widget-theme #:widget-kind
    ;; data
-   #:rendered-widgets #:rendered-rules))
+   #:rendered-widgets #:rendered-rules #:rendered-accessibility-words))

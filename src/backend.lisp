@@ -7,7 +7,7 @@
             :documentation "handle -> native")
    (roots :initform '() :accessor stage-roots)
    (subscriptions :initform '() :accessor stage-subscriptions)
-   (counts :initform (list :pictures 0 :layouts 0 :programs 0) :accessor stage-counts)
+   (counts :initform (list :pictures 0 :layouts 0 :programs 0 :accessibility 0) :accessor stage-counts)
    ;; geometry
    (window :initform nil :accessor stage-window :documentation "The native of the one shown.")
    (tree :initform nil :accessor stage-tree :documentation "The layout tree.")

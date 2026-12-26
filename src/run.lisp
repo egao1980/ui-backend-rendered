@@ -40,7 +40,7 @@ larger than what changed, never smaller."
 
 (defun rendered-counts (run)
   "A plist of counters that only grow: :PICTURES node pictures built, :LAYOUTS layouts
-solved, :PROGRAMS runs of the rule program."
+solved, :PROGRAMS runs of the rule program, :ACCESSIBILITY nodes of the accessibility tree made."
   (ui:check-ui-thread run 'rendered-counts)
   (copy-list (stage-counts (backend-stage (run-backend run)))))
 
