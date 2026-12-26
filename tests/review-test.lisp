@@ -345,6 +345,23 @@
                                                           :- (:focus ?h)))))
                'type-error)))
 
+(deftest a-tab-shows-as-the-active-one
+  (let ((tabs '(("a" . "A") ("b" . "B"))))
+    (ok (equal (draw :tabs (list :tabs tabs) '() '(0 0 200 100))
+               (draw :tabs (list :tabs tabs :active "a") '() '(0 0 200 100))))
+    (ok (not (equal (draw :tabs (list :tabs tabs) '() '(0 0 200 100))
+                    (draw :tabs (list :tabs tabs :active "b") '() '(0 0 200 100)))))))
+
+(deftest a-file-chooser-shows-one-focus
+  (let ((run (start (window-of (ui:file-chooser :title "Open" :key "f")))))
+    (flet ((frames () (length (ops :rounded-rect (picture run)))))
+      ;; its field has the focus from the start, and then one of its buttons
+      (let ((first (frames)))
+        (press run "Tab")
+        (ok (= first (frames)))
+        (press run "Tab")
+        (ok (= first (frames)))))))
+
 ;;; ---- a window of the rows ----
 
 (defun row-name (index) (format nil "r~D" index))
