@@ -61,6 +61,17 @@ input method's window.")
     (declare (ignore x y width height))
     nil))
 
+(defgeneric host-set-text-input (host type &key multiline)
+  (:documentation "Text input is wanted from now on: TYPE is :TEXT, :NUMBER or :PASSWORD, or NIL when
+no field takes text. MULTILINE is true for a field of several lines.")
+  (:method ((host rendered-host) type &key multiline)
+    (declare (ignore type multiline))
+    nil))
+
+(defgeneric host-cancel-composition (host)
+  (:documentation "The core ended a composition by itself: the input method is to forget it.")
+  (:method ((host rendered-host)) nil))
+
 ;;; ---- a host that writes down what it is told ----
 
 (defclass recording-host (rendered-host)
@@ -81,7 +92,7 @@ a host that draws later."))
 
 (defun recording-host-calls (host)
   "What HOST was told, oldest first: (:REDRAW X Y W H) (:CURSOR SHAPE) (:CLIPBOARD TEXT)
-(:INPUT-METHOD X Y W H)."
+(:INPUT-METHOD X Y W H) (:TEXT-INPUT TYPE MULTILINE) (:CANCEL-COMPOSITION)."
   (reverse (recorded-calls host)))
 
 (defun reset-recording-host (host)
@@ -103,3 +114,9 @@ a host that draws later."))
 
 (defmethod host-place-input-method ((host recording-host) x y width height)
   (push (list :input-method x y width height) (recorded-calls host)))
+
+(defmethod host-set-text-input ((host recording-host) type &key multiline)
+  (push (list :text-input type (and multiline t)) (recorded-calls host)))
+
+(defmethod host-cancel-composition ((host recording-host))
+  (push (list :cancel-composition) (recorded-calls host)))

@@ -1,5 +1,14 @@
 (in-package #:ui-backend-rendered)
 
+(defparameter +kept-records+ 100
+  "The edits of one field that can be undone.")
+
+(defparameter +kept-characters+ 1000000
+  "The characters those edits took out and put in, all together.")
+
+(defparameter +emoji-style+ (code-char #xFE0F)
+  "What makes a sign an emoji. Its category is that of a mark, and it is none of its own.")
+
 ;;; Numbers and days as typed text: what the arrows of a number and a date field step.
 
 (defun parse-decimal (text)

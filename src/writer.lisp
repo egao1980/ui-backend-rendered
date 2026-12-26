@@ -1,0 +1,260 @@
+(in-package #:ui-backend-rendered)
+
+;;; Who writes the text of a field. The text itself is a prop of the program's, or what was typed
+;;; into a combobox or a file chooser; the caret, the selection and the history belong to one text,
+;;; :SEEN in the view. An edit writes all of them together and then tells the program (ENTER-EDIT).
+;;; A text that came another way is taken over at fixed points (ADOPT): when a commit is there,
+;;; when an agent acted, when an arrow stepped.
+
+(defvar *entering* nil
+  "True while an event of the host is handled: the program can be told at once.")
+
+(defun real-text (backend native)
+  (field-value (native-kind native) (props-of backend native) (native-view native)))
+
+(defun secret-field-p (backend native)
+  "True for a field whose text is told to nobody but the program."
+  (secret-p (props-of backend native)))
+
+(defun open-field-p (backend native)
+  "True when NATIVE is a field that takes text where it stands now."
+  (and native
+       (member (native-kind native) +typed-kinds+)
+       (mounted-p backend native)
+       (native-enabled-p native)
+       (loop for each = native then (native-parent each)
+             while each always (native-visible-p each))
+       (not (prop native :read-only))))
+
+(defun takes-text-p (backend native)
+  "True when text may be entered into NATIVE, by the rules as well."
+  (and (open-field-p backend native)
+       (null (ask (backend-stage backend) (list :refused :edit (native-handle native))))))
+
+(defun history-of (backend native)
+  "The history of NATIVE, or NIL for a field that has none."
+  (cond ((not (member (native-kind native) +typed-kinds+)) nil)
+        ((secret-field-p backend native) (setf (view native :history) nil))
+        ((view native :history))
+        (t (setf (view native :history) (make-history)))))
+
+(defun end-run (native)
+  "The next edit is one of its own."
+  (when (view native :history)
+    (setf (history-open (view native :history)) nil)))
+
+;;; ---- the caret ----
+
+(defun set-ends (backend native anchor caret lean)
+  (setf (view native :anchor) anchor
+        (view native :caret) caret
+        (view native :lean) lean
+        (view native :kept-x) nil
+        (stage-caret-moved-p (backend-stage backend)) t))
+
+(defun put-caret (backend native index lean &key extend anchor)
+  "The caret goes to the gap before INDEX, leaning on the cluster :BEFORE or :AFTER it. The
+selection begins at ANCHOR, stays where it began with EXTEND, and else is empty."
+  (set-ends backend native
+            (cond (anchor) (extend (values (text-ends backend native))) (t index))
+            index lean)
+  (end-run native))
+
+;;; ---- telling the program ----
+
+(defun deliver (backend native event value)
+  "Tell the program. What it sets before the next input is its answer, also while it is told."
+  (when (mounted-p backend native)
+    (let ((stage (backend-stage backend)))
+      (setf (stage-answering stage) (list native nil))
+      (unless (send backend native event value)
+        (setf (stage-answering stage) nil)))))
+
+(defun empty-outbox (backend)
+  "Tell the program what could not be told when it happened."
+  (let ((stage (backend-stage backend)))
+    (loop while (stage-outbox stage)
+          do (apply #'deliver backend (pop (stage-outbox stage))))))
+
+(defun tell (backend native event value)
+  "Tell the program at once, or in a turn of its own when a commit, an agent's action or a timer
+is the cause: a commit is not to be changed while it is made, and what a person typed is not an
+agent's."
+  (if *entering*
+      (deliver backend native event value)
+      (let ((stage (backend-stage backend)))
+        (setf (stage-outbox stage)
+              (append (stage-outbox stage) (list (list native event value))))
+        (ui:ui-run-enqueue-call (backend-run backend)
+                                (lambda ()
+                                  (when (eq stage (backend-stage backend))
+                                    (empty-outbox backend)))))))
+
+;;; ---- writing ----
+
+(defun set-text (backend native text)
+  (case (native-kind native)
+    (:combobox (setf (view native :typed) text) (changed backend native))
+    (:file-chooser (setf (view native :path) text) (changed backend native))
+    (t (set-prop native :value text)
+       (setf (stage-stale-p (backend-stage backend)) t)))
+  (setf (view native :seen) text))
+
+(defun show-given (backend native event)
+  "What a combobox shows after EVENT gave it a :TEXT, for :SEARCH, or a :VALUE, for :CHANGE."
+  (when (eq (native-kind native) :combobox)
+    (setf (view native :typed)
+          (when (eq event :change) (chosen-label (props-of backend native))))
+    (changed backend native)))
+
+(defun write-text (backend native text anchor caret)
+  "TEXT with its selection is in NATIVE now, and the program hears of it."
+  (set-text backend native text)
+  (set-ends backend native anchor caret :before)
+  (case (native-kind native)
+    ;; the path is the chooser's own until it is chosen
+    (:file-chooser nil)
+    (:combobox (tell backend native :search text)
+     (when (prop native :free) (tell backend native :change text)))
+    (t (tell backend native :change text))))
+
+(defun enter-edit (backend native what &key (inserted "") (kind what))
+  "Take out what the edit WHAT does and put INSERTED there: one event and one record of KIND, none
+when the text stays the same."
+  (let ((text (real-text backend native)) (secret (secret-field-p backend native)))
+    (multiple-value-bind (anchor caret) (text-ends backend native)
+      (multiple-value-bind (start end) (edit-range text anchor caret what secret)
+        (unless (and (= start end) (string= inserted ""))
+          (let* ((new (with-range text start end inserted))
+                 (after (held-gap new (+ start (length inserted)) secret))
+                 (history (history-of backend native)))
+            (cond ((string= new text) (put-caret backend native after :before))
+                  (t (when history
+                       (add-edit history
+                                 (make-edit :kind kind :position start
+                                            :removed (subseq text start end) :inserted inserted
+                                            :anchor-before anchor :caret-before caret
+                                            :anchor-after after :caret-after after)))
+                     (write-text backend native new after after)))))))))
+
+(defun enter-text (backend native text kind)
+  "Enter TEXT, typed, pasted or committed, in place of the selection."
+  (let ((text (entered-text text (eq (native-kind native) :textarea))))
+    (unless (string= text "")
+      (enter-edit backend native :insert :inserted text :kind kind))))
+
+;;; ---- a text that came another way ----
+
+(defun adopt (backend native author)
+  "Take over the text NATIVE has now: the caret follows it, and it is a record of its own, but
+for the answer of the :PROGRAM to an edit, which is a part of that. AUTHOR is :PROGRAM, :AGENT or
+:USER."
+  (let* ((text (real-text backend native)) (seen (view native :seen))
+         (stage (backend-stage backend)) (history (history-of backend native)))
+    (setf (view native :seen) text)
+    (when (and seen (string/= text seen))
+      (multiple-value-bind (anchor caret) (ends-in native (length seen))
+        (let* ((secret (secret-field-p backend native))
+               (answer-p (and (eq author :program)
+                              (eq native (first (stage-answering stage)))))
+               (new-anchor (follow-index seen text anchor secret))
+               (new-caret (follow-index seen text caret secret)))
+          (setf (view native :anchor) new-anchor
+                (view native :caret) new-caret
+                (view native :kept-x) nil)
+          (when (or answer-p (not (eq author :program)))
+            (setf (stage-caret-moved-p stage) t))
+          (cond ((null history))
+                (answer-p (amend-history history seen text new-anchor new-caret))
+                (t (add-edit history (edit-between :set seen text anchor caret
+                                                   new-anchor new-caret)))))))))
+
+(defun adopt-commit (backend)
+  "Take over what the program set in the commit that is there now. An answer it has given by now
+is the whole of it when the next input comes."
+  (let ((stage (backend-stage backend)))
+    (when (stage-answering stage)
+      (setf (second (stage-answering stage)) t))
+    (loop while (stage-touched stage)
+          for native = (pop (stage-touched stage))
+          when (mounted-p backend native)
+            do (adopt backend native :program))))
+
+(defun end-answer (backend)
+  "A new input: what the program sets from now on is no answer to the last one, if it had its say."
+  (let ((stage (backend-stage backend)))
+    (when (second (stage-answering stage))
+      (setf (stage-answering stage) nil))))
+
+;;; ---- for a view that takes this one's place ----
+
+(defun field-state (backend native)
+  "What the restoration record says of a field: its caret, selection and scroll in one entry, as an
+entry is replaced whole; nothing of a secret."
+  (unless (secret-field-p backend native)
+    (multiple-value-bind (anchor caret) (text-ends backend native)
+      (append (list :caret caret)
+              (when (/= anchor caret) (list :selection (list anchor caret)))
+              (unless (equal (offset native) '(0 0)) (list :scroll (offset native)))))))
+
+(defun report-field (backend native)
+  (let ((run (backend-run backend)))
+    (ui:ui-report-restoration run :display
+                              (list (cons (key-path run native) (field-state backend native))))))
+
+(defun restore-field (backend native state)
+  "Put NATIVE's caret and selection where STATE has them, held to the text."
+  (let ((caret (getf state :caret)))
+    (when (and caret (not (secret-field-p backend native)))
+      (let ((text (real-text backend native)))
+        (destructuring-bind (&optional (from caret) (to caret)) (getf state :selection)
+          (setf (view native :anchor) (held-gap text from nil)
+                (view native :caret) (held-gap text to nil)))))))
+
+(defun leave-field (backend native)
+  "NATIVE loses the focus: its run of typing ends, and where its caret was is noted."
+  (end-run native)
+  (when (mounted-p backend native)
+    (report-field backend native)))
+
+;;; ---- in view ----
+
+(defun line-field-p (native)
+  "True for a field of one line, whose text scrolls sideways."
+  (and (member (native-kind native) +text-kinds+)
+       (not (eq (native-kind native) :textarea))))
+
+(defun show-line-caret (backend native)
+  "Scroll the line of NATIVE by the least that shows its caret."
+  (multiple-value-bind (places room) (places-of backend native)
+    (let* ((states (text-states backend native)) (width (third room))
+           (limit (shift-limit places width))
+           (shift (clamp (first (offset native)) 0 limit)))
+      (multiple-value-bind (caret lean) (state-caret states places)
+        (let ((distance (start-distance places 0 caret lean)))
+          (setf (view native :scroll)
+                (list (max (min shift (max 0 distance)) (text-shift places distance width))
+                      (second (offset native)))))))))
+
+(defun show-caret (backend)
+  "Bring the caret of the focused field into view after an edit or a move. A line has no wheel, so
+its caret is always in view."
+  (let* ((stage (backend-stage backend)) (native (stage-focus stage)))
+    (when (and native (native-rectangle native) (member (native-kind native) +text-kinds+))
+      (cond ((line-field-p native) (show-line-caret backend native))
+            ((and (stage-caret-moved-p stage) (native-viewport native))
+             (scroll-into-view backend native (focus-caret backend)))))
+    (setf (stage-caret-moved-p stage) nil)))
+
+;;; ---- places ----
+
+(defun places-of (backend native)
+  "The PLACES of what NATIVE shows and the room of its text, two values. One that is not laid out
+has no room and is not wrapped."
+  (let* ((kind (native-kind native)) (props (props-of backend native))
+         (context (backend-context backend))
+         (states (append (composition-states backend native) (native-view native)))
+         (room (when (native-rectangle native)
+                 (text-room kind props (native-given native) (control-of backend native)
+                            context))))
+    (values (field-places kind props states room context) room)))

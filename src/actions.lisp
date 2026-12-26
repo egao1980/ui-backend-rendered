@@ -22,8 +22,7 @@ for a gesture and NIL for a key."))
 
 ;;; ---- events ----
 
-(defvar *taken* '()
-  "The events the run took while one input event is handled, the last first.")
+(defvar *taken*)
 
 (defun take-value (backend native event payload)
   "The native shows what EVENT reports, whether or not the program follows. A table has no
@@ -39,19 +38,28 @@ for a gesture and NIL for a key."))
   (let* ((run (backend-run backend)) (path (key-path run native)))
     (take-value backend native event payload)
     (when (apply #'ui:ui-dispatch run (native-handle native) event payload)
-      (push (list* path event payload) *taken*)
+      ;; what a commit or a timer causes is no answer to an input
+      (when (boundp '*taken*) (push (list* path event payload) *taken*))
       t)))
 
 (defun props-of (backend native)
   (widget-props (backend-run backend) native))
 
-(defun change (backend native value)
-  "Report a new value; the value that is there is no change."
-  (unless (equal value (prop native :value))
-    (send backend native :change value)))
+(defun change (backend native value &optional label)
+  "Report a new value; the value that is there is no change. LABEL is what a combobox shows for
+it."
+  (let ((new-p (not (equal value (prop native :value)))))
+    (cond ((member (native-kind native) +text-kinds+)
+           (when new-p (take-value backend native :change (list value)))
+           (when label
+             (setf (view native :typed) label)
+             (changed backend native))
+           (adopt backend native :user)
+           (when new-p (tell backend native :change value)))
+          (new-p (send backend native :change value)))))
 
-(define-action (:edit :drag) (backend native hit)
-  ;; typing comes with the slice that edits; a drag has no effect before its drop
+(define-action (:drag) (backend native hit)
+  ;; a drag has no effect before its drop
   nil)
 
 (defun release (stage)
@@ -118,7 +126,8 @@ for a gesture and NIL for a key."))
 (defun choose-option (backend native index)
   (let ((option (and index (row-datum (native-kind native) (props-of backend native) index))))
     (when option
-      (change backend native (option-key option)))))
+      (change backend native (option-key option)
+              (when (eq (native-kind native) :combobox) (shown (option-label option)))))))
 
 (defun show-option (backend native)
   "Scroll the open list of NATIVE so that the option the keys are on shows."

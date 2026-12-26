@@ -41,8 +41,11 @@ start when it is larger than the viewport."
 
 (defun set-focus (backend native shown)
   "Give NATIVE the focus; SHOWN when it came by a key or an agent."
-  (let ((stage (backend-stage backend)))
-    (unless (eq native (stage-focus stage))
+  (let* ((stage (backend-stage backend)) (before (stage-focus stage)))
+    (unless (eq native before)
+      (end-composition backend)
+      (when (and before (member (native-kind before) +text-kinds+))
+        (leave-field backend before))
       (setf (stage-focus stage) native
             (stage-reveal-p stage) t)
       ;; an open list belongs to the focused field

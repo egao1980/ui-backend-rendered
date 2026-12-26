@@ -147,6 +147,57 @@ selected. NIL when no text field is there."
     (when (and native (member (native-kind native) +text-kinds+))
       (multiple-value-call #'cons (text-ends (run-backend run) native)))))
 
+(defun seen-rectangles (run key-path)
+  "What is seen of the caret and of the selection of the text field at KEY-PATH, two values: a
+rectangle or NIL, and a list of them."
+  (let* ((backend (run-backend run)) (native (native-at run key-path))
+         (seen (and native (native-rectangle native) (member (native-kind native) +text-kinds+)
+                    (visible-part backend native))))
+    (when seen
+      (multiple-value-bind (caret selection)
+          (field-rectangles (native-kind native) (props-of backend native)
+                            (native-states backend native) (control-of backend native)
+                            (backend-context backend))
+        (flet ((seen-part (rectangle) (and rectangle (meet rectangle seen))))
+          (values (seen-part caret) (remove nil (mapcar #'seen-part selection))))))))
+
+(defun rendered-caret-rectangle (run key-path)
+  "(X Y WIDTH HEIGHT) of the caret of the text field at KEY-PATH in the window, scrolling applied.
+NIL when the field shows none or it is clipped away."
+  (ui:check-ui-thread run 'rendered-caret-rectangle)
+  (values (seen-rectangles run key-path)))
+
+(defun rendered-selection-rectangles (run key-path)
+  "The rectangles (X Y WIDTH HEIGHT) the selection of the text field at KEY-PATH shows in, top to
+bottom and left to right; NIL for none."
+  (ui:check-ui-thread run 'rendered-selection-rectangles)
+  (values (nth-value 1 (seen-rectangles run key-path))))
+
+(defun rendered-composition (run)
+  "What the input method composes now, a plist of :KEY-PATH :TEXT :START :LENGTH, or NIL. :TEXT is
+:REDACTED in a secret field, which tells no numbers either."
+  (ui:check-ui-thread run 'rendered-composition)
+  (let* ((backend (run-backend run)) (composition (stage-composition (backend-stage backend))))
+    (when composition
+      (let ((native (composition-native composition)))
+        (list* :key-path (path-of run native)
+               (if (secret-field-p backend native)
+                   (list :text :redacted :start nil :length nil)
+                   (list :text (copy-seq (composition-text composition))
+                         :start (composition-start composition)
+                         :length (composition-length composition))))))))
+
+(defun rendered-undo-counts (run key-path)
+  "(UNDO . REDO), how many edits of the text field at KEY-PATH can be undone and redone. NIL when no
+text field is there."
+  (ui:check-ui-thread run 'rendered-undo-counts)
+  (let ((native (native-at run key-path)))
+    (when (and native (member (native-kind native) +text-kinds+))
+      (let ((history (history-of (run-backend run) native)))
+        (if history
+            (cons (length (history-undos history)) (length (history-redos history)))
+            (cons 0 0))))))
+
 (defun rendered-next-timer (run)
   "Seconds until something is due by itself, a tooltip or what the program scheduled, 0 when
 it is due already; NIL when nothing is. A host with an event loop of its own waits no longer

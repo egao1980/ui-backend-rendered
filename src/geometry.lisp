@@ -136,19 +136,24 @@ at the width it has now. A text that is as large as the one before is no new lay
   (or (native-viewport-path native) (eq (native-kind native) :menu)))
 
 (defun held-offset (native)
-  "NATIVE's offset held to what there is to scroll."
+  "NATIVE's offset held to what there is to scroll. How far a line of text is scrolled is held
+where its caret is shown."
   (if (and (native-viewport native) (native-extent native))
-      (loop for at in (offset native)
-            for size in (cddr (native-viewport native))
-            for extent in (native-extent native)
-            collect (clamp at 0 (offset-limit size extent)))
+      (destructuring-bind (x y) (offset native)
+        (destructuring-bind (width height) (cddr (native-viewport native))
+          (list (if (line-field-p native)
+                    x
+                    (clamp x 0 (offset-limit width (first (native-extent native)))))
+                (clamp y 0 (offset-limit height (second (native-extent native)))))))
       (offset native)))
 
 (defun note-offset (backend native)
   "Report the offset of NATIVE, for a view that takes this one's place."
   (let ((run (backend-run backend)))
-    (ui:ui-report-restoration run :display
-                              (list (list (key-path run native) :scroll (offset native))))))
+    (if (member (native-kind native) +text-kinds+)
+        (report-field backend native)
+        (ui:ui-report-restoration run :display
+                                  (list (list (key-path run native) :scroll (offset native)))))))
 
 (defun hold-offsets (backend)
   "Hold every offset. True when one changed."
@@ -247,7 +252,9 @@ the row is not in view. NIL when nothing shows."
   (multiple-value-bind (viewport width height)
       (when (native-rectangle native)
         (viewport (native-kind native) (widget-props (backend-run backend) native)
-                  (native-given native) (native-rectangle native) (backend-context backend)))
+                  ;; what is composed may take a line more
+                  (append (native-given native) (composition-states backend native))
+                  (native-rectangle native) (backend-context backend)))
     (setf (native-viewport native) viewport
           (native-extent native) (when viewport (list width height)))))
 

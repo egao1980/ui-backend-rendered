@@ -3,6 +3,9 @@
 ;;; The native tree: what the ops of ui-protocol build. A native holds what the program
 ;;; gave (props), what the user did to it (view) and where it stands.
 
+(defparameter +typed-kinds+ (remove :date-input +text-kinds+)
+  "The fields that take typed text.")
+
 (defstruct (native (:copier nil))
   "A mounted node."
   (handle 0 :read-only t)
@@ -213,6 +216,15 @@ program says of its own children is not what a widget needs."
   "The chord of a key press that CHORD, as a program writes it, stands for on HOST, or NIL."
   (let ((chord (and chord (canvas:key-chord-p chord))))
     (and chord (canvas:resolve-key-chord chord (host-platform host)))))
+
+(defstruct (composition (:copier nil))
+  "What an input method shows in a field."
+  native text start length
+  (shown nil))                          ; (TEXT LOW HIGH . COMPOSED): made once, measured once
+
+(defmethod print-object ((composition composition) stream)
+  ;; without its text, which may be a secret
+  (print-unreadable-object (composition stream :type t :identity t)))
 
 (defun widget-props (run native)
   "The props of NATIVE as a widget takes them: a plist, with its rows as data."

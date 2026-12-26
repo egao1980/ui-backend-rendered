@@ -20,7 +20,8 @@
     (:wheel (:x real) (:y real) &optional (:dx real) (:dy real) (:modifiers list))
     (:key (:chord chord) &optional (:action (member :press :repeat)))
     (:text (:text string))
-    (:composition (:text string) &optional (:start (integer 0)) (:length (integer 0)))
+    (:composition (:text string)
+                  &optional (:start (or null (integer 0))) (:length (or null (integer 0))))
     (:window-focus &optional (:focused t))
     (:resize (:width positive) (:height positive) &optional (:live (member t nil)))
     (:scale (:scale positive))
@@ -37,18 +38,26 @@
   (and (assoc name +events+) t))
 
 (defun check-event (event)
-  "Signal a TYPE-ERROR unless EVENT is one, before anything is changed."
-  (flet ((refuse (datum type) (error 'type-error :datum datum :expected-type type)))
-    (unless (typep event 'event) (refuse event 'event))
+  "Signal a TYPE-ERROR unless EVENT is one, before anything is changed. The condition has no text
+of a field in it: who types it may be typing a secret."
+  (labels ((refuse (datum type) (error 'type-error :datum datum :expected-type type))
+           (refuse-event ()
+             (refuse (if (and (consp event) (member (first event) '(:text :composition)))
+                         (first event)
+                         event)
+                     'event)))
+    (unless (typep event 'event) (refuse-event))
     (let ((keys (rest event)) (optional nil))
-      (unless (and (null (cdr (last keys))) (evenp (length keys))) (refuse event 'event))
+      (unless (and (null (cdr (last keys))) (evenp (length keys))) (refuse-event))
       (dolist (row (rest (assoc (first event) +events+)))
         (if (eq row '&optional)
             (setf optional t)
             (destructuring-bind (key type) row
               (let ((value (getf keys key event)))
-                (cond ((eq value event) (unless optional (refuse event 'event)))
-                      ((not (typep value type)) (refuse value type))))))))))
+                (cond ((eq value event) (unless optional (refuse-event)))
+                      ((not (typep value type))
+                       (refuse (if (eq key :text) (class-name (class-of value)) value)
+                               type))))))))))
 
 ;;; ---- intents ----
 
@@ -122,6 +131,10 @@
 
 (defmethod handle-event ((name (eql :pointer-down)) backend
                          &key x y button modifiers (clicks 1))
+  ;; the text a press ends is entered first: the hit is in what is there then
+  (when (stage-composition (backend-stage backend))
+    (end-composition backend)
+    (arrange-window backend))
   (let* ((stage (backend-stage backend)) (hit (find-hit backend x y modifiers)))
     (setf (stage-pointer stage) (list x y))
     (hide-tooltip backend)
@@ -200,21 +213,22 @@ node it is on when that or one above it is dragged."
 
 (defmethod handle-event ((name (eql :key)) backend &key chord &allow-other-keys)
   (hide-tooltip backend)
-  (let ((*chord* (canvas:key-chord-p chord)))
-    (perform backend (judge backend (key-facts backend *chord*)) nil)))
-
-(defmethod handle-event ((name (eql :text)) backend &key &allow-other-keys)
-  nil)
-
-(defmethod handle-event ((name (eql :composition)) backend &rest event
-                         &key &allow-other-keys)
-  (setf (stage-composition (backend-stage backend)) (copy-list event)))
+  (let* ((*chord* (canvas:key-chord-p chord))
+         (intent (judge backend (key-facts backend *chord*))))
+    (perform backend intent nil)
+    ;; the character it writes comes as a :TEXT and is not to act twice
+    (setf (stage-used-chord (backend-stage backend))
+          (when (and intent (not (member (second intent) '(:edit :input-method))))
+            *chord*))))
 
 (defmethod handle-event ((name (eql :window-focus)) backend &key focused)
   (let ((stage (backend-stage backend)))
     (unless focused
       (hide-tooltip backend)
+      (end-composition backend)
+      (when (stage-focus stage) (end-run (stage-focus stage)))
       (setf (stage-pressed stage) nil (stage-grab stage) nil (stage-dragging stage) nil))
+    (setf (stage-window-focused-p stage) (and focused t))
     (when (stage-window stage)
       (send backend (stage-window stage) :focus (and focused t)))))
 
@@ -236,7 +250,9 @@ node it is on when that or one above it is dragged."
 
 (defmethod handle-event ((name (eql :scale)) backend &key scale)
   (unless (= scale (rendered-backend-scale backend))
-    (setf (slot-value backend 'scale) scale)
+    (setf (slot-value backend 'scale) scale
+          ;; the units are the same, the pixels are not
+          (stage-caret-place (backend-stage backend)) nil)
     (renew-context backend)))
 
 (defmethod handle-event ((name (eql :appearance)) backend &key appearance)
@@ -261,9 +277,15 @@ node it is on when that or one above it is dragged."
 the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
   (ui:check-ui-thread run 'rendered-input)
   (check-event event)
-  (let ((backend (run-backend run)) (*taken* '()))
-    (apply #'handle-event (first event) backend (rest event))
-    (settle backend)
+  (let* ((backend (run-backend run)) (stage (backend-stage backend)) (*taken* '()))
+    (let ((*entering* t) (name (first event)))
+      (empty-outbox backend)
+      (end-answer backend)
+      (apply #'handle-event name backend (rest event))
+      ;; both are about the very next event
+      (unless (eq name :key) (setf (stage-used-chord stage) nil))
+      (unless (eq name :composition) (setf (stage-composed-p stage) nil))
+      (settle backend))
     ;; after the layout: UI-CALL runs it at once when the run is idle
     (queue-facts backend)
     (reverse *taken*)))
