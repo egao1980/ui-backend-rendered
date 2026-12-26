@@ -16,6 +16,12 @@
    (form :initform nil :accessor stage-form
          :documentation "The boxes and the size TREE laid out last, by what they say.")
    (stale :initform t :accessor stage-stale-p :documentation "True when boxes may differ.")
+   ;; secrets
+   (secret :initform nil :accessor stage-secret-p :documentation "True when a native is one.")
+   (secrecy-stale :initform t :accessor stage-secrecy-stale-p
+                  :documentation "True when other natives may be secret.")
+   (capture :initform nil :accessor stage-capture-p
+            :documentation "True for a copy that a capture is drawn from: it reports nothing.")
    (facts-queued :initform nil :accessor stage-facts-queued-p
                  :documentation "True while a report of facts waits in the run's queue.")
    ;; the picture
@@ -271,6 +277,8 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
 (defmethod ui:backend-set ((backend rendered-backend) handle prop value node)
   (declare (ignore node))
   (set-prop (find-native backend handle) prop value)
+  (when (eq prop :a11y)
+    (setf (stage-secrecy-stale-p (backend-stage backend)) t))
   (setf (stage-stale-p (backend-stage backend)) t))
 
 (defun inserted (list element index)
@@ -281,6 +289,7 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
         (native (find-native backend handle))
         (above (find-native backend parent)))
     (setf (native-parent native) above
+          (stage-secrecy-stale-p stage) t
           (stage-stale-p stage) t)
     (if above
         (setf (native-children above) (inserted (native-children above) native index))
@@ -305,6 +314,7 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
     (setf (stage-stale-p stage) t)))
 
 (defmethod ui:backend-commit ((backend rendered-backend))
+  (note-secrecy backend)
   (settle backend)
   ;; also when nothing moved: another choose may ask now
   (queue-facts backend))
