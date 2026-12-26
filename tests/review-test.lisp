@@ -154,3 +154,193 @@
           (ok (< (count-of :wheel :x 60 :y 100 :dy 40) 400)))
         (testing "a key is pressed"
           (ok (< (count-of :key :chord "ArrowDown") 400)))))))
+
+;;; ---- no room ----
+
+(defun set-model (run key value)
+  (ui:ui-send (list :set key value) run)
+  (ui:ui-run-step run))
+
+(deftest a-field-without-room-is-drawn-as-nothing
+  (let ((run (start (window-of (ui:textarea "t" :initial-value "hello there" :key "t"))
+                    :width 55 :height 200 :measurer (make-instance 'counting-measurer))))
+    (ok (canvas:validate-draw-list (picture run)))
+    (press run "Tab" "ArrowRight" "ArrowDown")
+    (input run :pointer-move :x 30 :y 30)
+    (input run :resize :width 300 :height 200)
+    (ok (shows-p run "hello there")))
+  (loop for (kind . props) in '((:textarea :value "a b") (:text :text "a b") (:alert :message "a b")
+                                (:text-input :value "a") (:code-block :text "a b")
+                                (:select-input :options ("a") :value "a"))
+        do (ok (listp (canvas:validate-draw-list
+                       (draw kind props '(:caret 1) '(0 0 3 200)
+                             :measurer (make-instance 'counting-measurer))))
+               (princ-to-string kind))))
+
+(deftest a-child-without-width-is-reported
+  (let* ((names '("Cancel" "Apply" "Save" "Save as"))
+         (run (start (window-of (ui:stack (loop for name in names
+                                                collect (ui:button name :key name))
+                                          :direction :horizontal :key "row"))
+                     :width 200)))
+    (ok (equal (core:rendered-layout-report run)
+               '(:no-width (("main" "row" "Save") ("main" "row" "Save as")))))
+    (input run :resize :width 600 :height 300)
+    (ok (null (core:rendered-layout-report run)))))
+
+;;; ---- read-only, disabled, secret ----
+
+(deftest-parametrize a-read-only-field-does-not-change
+    ((title chord part index make)
+     ("select-input" "ArrowDown" nil nil
+      (lambda (&rest more) (apply #'ui:select-input "f" '("a" "b") :value "a" more)))
+     ("checkbox" "Space" :box nil
+      (lambda (&rest more) (apply #'ui:checkbox "f" :label "L" more)))
+     ("radio-group" "ArrowDown" :option 1
+      (lambda (&rest more) (apply #'ui:radio-group "f" '("a" "b") :value "a" more)))
+     ("slider" "ArrowRight" :control nil
+      (lambda (&rest more) (apply #'ui:slider "f" :value 1 :min 0 :max 9 more)))
+     ("number-input" "ArrowUp" :up nil
+      (lambda (&rest more) (apply #'ui:number-input "f" :value 1 more)))
+     ("date-input" "ArrowUp" :up nil
+      (lambda (&rest more) (apply #'ui:date-input "f" :value "2026-01-01" more))))
+  (testing title
+    (flet ((run-of (read-only)
+             (start (window-of (funcall make :read-only read-only :on-change :c :key "f")))))
+      (let ((run (run-of nil)))
+        (press run "Tab")
+        (ok (press run chord) "it changes when it is not read-only"))
+      (let ((run (run-of t)))
+        (press run "Tab")
+        (ok (equal (core:rendered-focus run) (of '("f"))) "it takes the focus")
+        (ok (null (press run chord)))
+        (ok (assoc :read-only
+                   (getf (core:rendered-explain run (list :key :chord chord)) :blocked)))
+        (when part (ok (null (click run (of '("f")) :part part :index index))))))))
+
+(deftest an-open-list-that-becomes-read-only
+  (let* ((run (start-model (lambda (m)
+                             (ui:select-input "f" '("a" "b") :value "a" :on-change :c :key "f"
+                                                             :read-only (getf m :read-only)))
+                           '(:read-only nil)))
+         (path (of '("f"))))
+    (click run path :part :arrow)
+    (ok (core:rendered-rectangle run path :option 1))
+    (set-model run :read-only t)
+    (ok (null (core:rendered-rectangle run path :option 1)))
+    (ok (null (press run "Tab" "ArrowDown" "Enter")))))
+
+(deftest-parametrize a-disabled-row-is-not-taken
+    ((title node keys)
+     ("listbox" (ui:listbox (list (ui:option "A" :key "a" :enabled nil) (ui:option "B" :key "b")
+                                  (ui:option "C" :key "c"))
+                            :selection-mode :multiple :on-select :s :on-activate :go :key "x")
+      '("b" "c"))
+     ("tree" (ui:tree (list (ui:tree-item "A" '() :key "a" :enabled nil)
+                            (ui:tree-item "B" '() :key "b") (ui:tree-item "C" '() :key "c"))
+                      :selection-mode :multiple :on-select :s :on-activate :go :key "x")
+      '(("b") ("c"))))
+  (testing title
+    (let ((run (start (window-of node))) (path (of '("x"))))
+      (ok (null (click run path :part :row :index 0)))
+      (press run "Home")
+      (ok (null (press run "Space" "Enter")))
+      (ok (assoc :row-off (getf (core:rendered-explain run '(:key :chord "Space")) :blocked)))
+      (ok (equal (press run "Ctrl+a") `((,path :select ,keys))))
+      (ok (equal (click run path :part :row :index 1) `((,path :select ,(list (first keys)))))))))
+
+(deftest a-secret-choice-is-not-marked
+  (let* ((run (start (window-of (ui:select-input "se" '(("o" . "other") ("k" . "hunter2"))
+                                                 :value "k" :a11y '(:secret t) :key "se")
+                                (ui:text "T" :key "t"))))
+         (path (of '("se"))))
+    (ok (not (shows-p run "hunter2")))
+    (click run path :part :arrow)
+    (ok (shows-p run "hunter2") "a person reads the options")
+    (let ((looks (loop for index below 2
+                       collect (core:rendered-rectangle run path :option index))))
+      (ok (every #'identity looks)))
+    (let ((open (picture run)))
+      ;; the same picture for the other value: nothing tells which is chosen
+      (let ((other (start (window-of (ui:select-input "se" '(("o" . "other") ("k" . "hunter2"))
+                                                      :value "o" :a11y '(:secret t) :key "se")
+                                     (ui:text "T" :key "t")))))
+        (click other path :part :arrow)
+        (ok (equal (remove-if (lambda (text) (find #\• text)) (texts open))
+                   (remove-if (lambda (text) (find #\• text)) (texts (picture other)))))
+        (ok (equal (remove :text open :key #'first) (remove :text (picture other) :key #'first)))))
+    (press run "Escape")
+    (ok (not (shows-p run "hunter2")))))
+
+;;; ---- a surface that opens ----
+
+(defun covered-program (&rest children)
+  "CHILDREN, and a modal dialog once the model says :OPEN."
+  (program (lambda (model)
+             (ui:window (append children
+                                (when (getf model :open)
+                                  (list (ui:dialog (list (ui:button "OK" :key "ok"))
+                                                   :title "D" :key "d"))))
+                        :key "main" :title "T"))
+           :init '() :update #'set-update))
+
+(deftest a-drag-ends-under-a-modal-dialog
+  (let ((run (start (covered-program (ui:slider "s" :initial-value 5 :min 0 :max 9 :on-change :c
+                                                    :key "s")))))
+    (multiple-value-bind (x y) (centre run (of '("s")) :thumb)
+      (input run :pointer-down :x x :y y :button :left)
+      (ok (input run :pointer-move :x (+ x 60) :y y))
+      (set-model run :open t)
+      (ok (null (input run :pointer-move :x (+ x 160) :y y))))))
+
+(deftest a-tooltip-closes-under-a-modal-dialog
+  (flet ((hovered ()
+           (let ((run (start (covered-program (ui:button "A" :key "a" :tooltip "the tip")))))
+             (multiple-value-bind (x y) (centre run (of '("a")))
+               (input run :pointer-move :x x :y y))
+             run)))
+    (let ((run (hovered)))
+      (advance run 1)
+      (ok (shows-p run "the tip"))
+      (set-model run :open t)
+      (ok (not (shows-p run "the tip")) "one that shows"))
+    (let ((run (hovered)))
+      (set-model run :open t)
+      (advance run 1)
+      (ok (not (shows-p run "the tip")) "one that is expected"))))
+
+;;; ---- places ----
+
+(deftest tabs-wider-than-their-room-scroll
+  (let* ((run (start (window-of (ui:tabs '(("a" . "A first tab with a rather long label") ("b" . "B")
+                                           ("c" . "C"))
+                                         :initial-active "a" :on-select :s :key "t"))
+                     :width 260))
+         (path (of '("t"))))
+    (flet ((shows (index)
+             (inside-window-p (core:rendered-rectangle run path :tab index) 260)))
+      (ok (not (shows 2)))
+      (press run "Tab" "End")
+      (ok (shows 2))
+      (ok (<= (first (core:rendered-rectangle run path :tab 0)) 0))
+      (press run "Home")
+      (ok (= 20 (first (core:rendered-rectangle run path :tab 0))))
+      (input run :wheel :x 100 :y 35 :dy 1000)
+      (ok (shows 2) "the wheel")
+      (ok (equal (click run path :part :tab :index 1) `((,path :select "b")))))))
+
+(deftest a-check-of-a-form-stands-in-the-control-column
+  (let ((run (start (window-of (ui:form (list (ui:text-input "n" :label "A longer label" :key "n")
+                                              (ui:checkbox "c" :label "C" :key "c")
+                                              (ui:switch "w" :label "W" :key "w"))
+                                        :key "f"))
+                    :width 460)))
+    (flet ((at (key &optional (part :self)) (core:rendered-rectangle run (of (list "f" key)) part)))
+      (ok (= (first (at "n" :control)) (first (at "c" :box)) (first (at "w" :box))))
+      (ok (= (third (at "n")) (third (at "c")) (third (at "w"))) "the whole row"))))
+
+(deftest an-unknown-action-is-refused-at-once
+  (ok (signals (make-backend :rules (append (core:rendered-rules)
+                                            '((logic:rule (:intent 5 :nothing-known ?h)
+                                                          :- (:focus ?h)))))
+               'type-error)))

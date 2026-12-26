@@ -13,6 +13,13 @@ rectangle; COUNT rows ROW high, OFFSET scrolled away."
               append (funcall make index
                               (list x (- (+ y (* index row)) offset) width row)))))))
 
+(defparameter +missing-row+ "…" "What stands where a row is that the program did not give.")
+
+(defun missing-row-item (context part index row clip &optional (layer :under))
+  (make-item part index row :clip clip :layer layer
+                            :content `((:text ,(inset row (sides-only (row-pad context)))
+                                              ,+missing-row+ ,(look context :hint)))))
+
 (defun inner-clip (context look rectangle &key (top t))
   "The clip of what fills RECTANGLE inside the border of the frame LOOK: the frame's
 corners, those at the top only with TOP."
@@ -46,18 +53,18 @@ corners, those at the top only with TOP."
 
 (define-widget (:listbox) (kind props states context)
   (:size (width)
-    (let ((line (metric context :line-width))
-          (options (getf props :options)))
-      (values (max (title-width context kind props states :label)
-                   (+ line line (inset-width (row-pad context))
-                      (widest context (part-look context kind props states :row) options 'option-text)))
-              (+ (list-label-room kind props states context) line line
-                 (* (length options) (row-height kind context))))))
+         (let ((line (metric context :line-width)))
+           (values (max (title-width context kind props states :label)
+                        (+ line line (inset-width (row-pad context))
+                           (widest context (part-look context kind props states :row)
+                                   (getf props :options) 'option-text)))
+                   (+ (list-label-room kind props states context) line line
+                      (* (all-rows kind props) (row-height kind context))))))
   (:viewport (rectangle)
     (let ((inside (inset (without-top rectangle (list-label-room kind props states context))
                          (even-insets (metric context :line-width)))))
       (values inside (third inside)
-              (* (length (getf props :options)) (row-height kind context)))))
+              (* (all-rows kind props) (row-height kind context)))))
   (:items (rectangle)
     (multiple-value-bind (viewport width extent) (viewport kind props states rectangle context)
       (declare (ignore width))
@@ -68,19 +75,18 @@ corners, those at the top only with TOP."
                                  (without-top rectangle
                                               (list-label-room kind props states context))
                                  :look frame :frame t))
-                (row-items viewport (row-height kind context) (length (getf props :options))
-                           offset
+                (row-items viewport (row-height kind context) (all-rows kind props) offset
                            (lambda (index row)
-                             (let ((look (part-look context kind props states :row index)))
-                               (list (make-item
-                                      :row index row
-                                      :look look :frame t
-                                      :clip (inner-clip context frame viewport)
-                                      :content `((:text
-                                                  ,(inset row (sides-only (row-pad context)))
-                                                  ,(shown (option-label
-                                                           (nth index (getf props :options))))
-                                                  ,look)))))))
+                             (let ((look (part-look context kind props states :row index))
+                                   (clip (inner-clip context frame viewport))
+                                   (option (row-datum kind props index)))
+                               (list (if option
+                                         (make-item :row index row
+                                                    :look look :frame t :clip clip
+                                                    :content `((:text
+                                                                ,(inset row (sides-only (row-pad context)))
+                                                                ,(option-text option) ,look)))
+                                         (missing-row-item context :row index row clip))))))
                 (bar-items context viewport extent offset))))))
 
 (defun tree-indent (context item)
@@ -88,14 +94,13 @@ corners, those at the top only with TOP."
   (* (max 0 (1- (second item))) (look-metric context (look context :tree) :indent)))
 
 (defun tree-row-items (kind props states context index row clip)
-  (destructuring-bind (label level expanded &key leaf &allow-other-keys)
-      (nth index (getf props :items))
-    (declare (ignore level))
-    (let* ((look (part-look context kind props states :row index))
-           (inside (inset row (sides-only (row-pad context))))
-           (toggle (metric context :indent))
-           (line (inset inside (list 0 0 0 (tree-indent context
-                                                        (nth index (getf props :items)))))))
+  (let* ((item (row-datum kind props index))
+         (look (part-look context kind props states :row index))
+         (inside (inset row (sides-only (row-pad context))))
+         (toggle (metric context :indent))
+         (line (inset inside (list 0 0 0 (tree-indent context item)))))
+    (destructuring-bind (label level expanded &key leaf &allow-other-keys) item
+      (declare (ignore level))
       (list (make-item :row index row
                        :look look :frame t :clip clip
                        :content `((:text ,(inset line (list 0 0 0 toggle)) ,(shown label)
@@ -119,23 +124,24 @@ corners, those at the top only with TOP."
                                 maximize (+ (tree-indent context item)
                                             (text-width context look (shown (first item)))))))))
               (+ (list-label-room kind props states context)
-                 (* (length items) (row-height kind context))))))
+                 (* (all-rows kind props) (row-height kind context))))))
   (:viewport (rectangle)
     (let ((inside (without-top rectangle (list-label-room kind props states context))))
       (values inside (third inside)
-              (* (length (getf props :items)) (row-height kind context)))))
+              (* (all-rows kind props) (row-height kind context)))))
   (:items (rectangle)
     (multiple-value-bind (viewport width extent) (viewport kind props states rectangle context)
       (declare (ignore width))
       (let ((offset (row-offset states (fourth viewport) extent)))
         (append (list (list-label kind props states rectangle context))
-                (row-items viewport (row-height kind context) (length (getf props :items))
-                           offset
+                (row-items viewport (row-height kind context) (all-rows kind props) offset
                            (lambda (index row)
-                             (tree-row-items kind props states context index row
-                                             ;; a focus outline stands outside its row
-                                             (when (plusp (offset-limit (fourth viewport) extent))
-                                               (list viewport 0)))))
+                             ;; a focus outline stands outside its row
+                             (let ((clip (when (plusp (offset-limit (fourth viewport) extent))
+                                           (list viewport 0))))
+                               (if (row-datum kind props index)
+                                   (tree-row-items kind props states context index row clip)
+                                   (list (missing-row-item context :row index row clip))))))
                 (bar-items context viewport extent offset))))))
 
 (define-widget (:option :tree-item) (kind props states context)

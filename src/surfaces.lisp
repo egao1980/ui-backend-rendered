@@ -43,11 +43,12 @@
                            (scroll-bar-items context (getf states :list) states)))))))
 
 (defun check-mark (context look line)
-  "The mark of a checked item, in the padding at the start of LINE."
-  (let ((side (fourth (look-padding context look))))
+  "The mark of a checked item, in the padding at the start of LINE and clear of the text."
+  (let* ((gap (metric context :line-width))
+         (side (- (fourth (look-padding context look)) gap gap)))
     (destructuring-bind (x y width height) line
       (declare (ignore width))
-      `(:check ,(list x (+ y (snap context (/ (- height side) 2))) side side)
+      `(:check ,(list (+ x gap) (+ y (snap context (/ (- height side) 2))) side side)
                ,(list :mark (getf look :text) :mark-width (token context :check-stroke))))))
 
 (define-widget (:menu-item) (kind props states context)

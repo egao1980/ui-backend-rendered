@@ -16,6 +16,10 @@ for a gesture and NIL for a key."))
                         (declare (ignorable action ,backend ,native ,hit))
                         ,@body))))
 
+(defun action-p (action)
+  "True when ACTION is the name of something the core can do."
+  (and (find-method #'act '() (list `(eql ,action) t t t) nil) t))
+
 ;;; ---- events ----
 
 (defvar *taken* '()
@@ -105,13 +109,13 @@ for a gesture and NIL for a key."))
   (eq native (stage-open-list (backend-stage backend))))
 
 (defun choose-option (backend native index)
-  (let ((options (getf (props-of backend native) :options)))
-    (when (and index (< -1 index (length options)))
-      (change backend native (option-key (nth index options))))))
+  (let ((option (and index (row-datum (native-kind native) (props-of backend native) index))))
+    (when option
+      (change backend native (option-key option)))))
 
 (defun show-option (backend native)
   "Scroll the open list of NATIVE so that the option the keys are on shows."
-  (when (native-viewport native)
+  (when (and (native-viewport native) (view native :option))
     (let* ((context (backend-context backend)) (props (props-of backend native))
            (look (part-look context (native-kind native) props '() :list))
            (step (nth-value 2 (option-viewport context look (native-list native) 0))))
@@ -124,7 +128,7 @@ for a gesture and NIL for a key."))
 
 (defun step-option (backend native step)
   "The arrows choose the next option; while a list is open they only move in it."
-  (let* ((props (props-of backend native)) (count (length (getf props :options))))
+  (let* ((props (props-of backend native)) (count (all-rows (native-kind native) props)))
     (cond ((open-list-p backend native)
            (setf (view native :option) (next-index (view native :option) step count))
            (show-option backend native))
@@ -137,8 +141,10 @@ for a gesture and NIL for a key."))
   (let ((stage (backend-stage backend)))
     (cond ((open-list-p backend native)
            (setf (stage-open-list stage) nil))
-          (t (setf (stage-open-list stage) native
-                   (view native :option) (or (value-index (props-of backend native)) 0))
+          (t (let ((props (props-of backend native)))
+               (setf (stage-open-list stage) native
+                     ;; the list of a secret does not tell which option is the value
+                     (view native :option) (if (secret-p props) nil (or (value-index props) 0))))
              (arrange-window backend)
              (show-option backend native)))))
 
@@ -159,8 +165,7 @@ for a gesture and NIL for a key."))
 (defun step-tab (backend native step)
   (let ((props (props-of backend native)))
     (select-tab backend native
-                (next-index (position (getf props :active) (getf props :tabs)
-                                      :key #'car :test #'equal)
+                (next-index (active-tab props)
                             step (length (getf props :tabs))))))
 
 (define-action (:select-tab) (backend native hit)

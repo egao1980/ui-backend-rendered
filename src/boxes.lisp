@@ -192,14 +192,15 @@ of the window at least, or LEAST when that is more."
 
 ;;; Containers.
 
-(defun column-box (native plan path)
+(defun column-box (native plan path &optional (natural (flow-children native)))
+  "The children of NATIVE below each other; only those in NATURAL may keep their own width."
   (let ((children (flow-children native)))
     (layout:box (first (last path))
                 :children (child-boxes plan children path)
                 :constraints
                 (append (column-constraints (mapcar (lambda (child) (node-key plan child)) children)
                                             (frame-insets-of plan native) (gap-of plan native)
-                                            :natural (natural-keys plan children))
+                                            :natural (natural-keys plan natural))
                         (list (at-least (natural-size plan native) 'title))))))
 
 (defun row-box (native plan path)
@@ -276,7 +277,9 @@ of the window at least, or LEAST when that is more."
                        (or (member (native-kind child) '(:checkbox :switch))
                            (part-p (native-kind child) :control)))
               (list :label-width width))))
-    (column-box native plan path)))
+    (column-box native plan path
+                ;; a check stands in the column of the controls, beside the labels' own
+                (remove-if (lambda (child) (getf (native-given child) :label-width)) children))))
 
 (defun viewport-box (native plan path children direction &key (insets (even-insets 0)))
   "A box with no key of its own that scrolls CHILDREN of NATIVE. PATH is the path it gets."

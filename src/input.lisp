@@ -61,7 +61,7 @@
 
 (defun gesture (backend name hit)
   "Judge the gesture NAME on HIT and perform it -> the intent, or NIL."
-  (let ((intent (judge backend (pointer-facts name hit))))
+  (let ((intent (judge backend (pointer-facts backend name hit))))
     (perform backend intent hit)
     intent))
 
@@ -100,7 +100,7 @@
   "Ask the rules for the cursor over HIT and tell the host when it is another."
   (let* ((stage (backend-stage backend))
          (shape (or (first (first (and hit (ask stage '(:cursor-shape ?s)
-                                                (pointer-facts :move hit)))))
+                                                (pointer-facts backend :move hit)))))
                     :default))
          (shape (cond ((not (eq shape :resize)) shape)
                       ((eq (prop (hit-native hit) :direction) :vertical) :resize-vertical)
@@ -257,7 +257,7 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
   (destructuring-bind (name &key x y button modifiers chord (clicks 1) &allow-other-keys) event
     (flet ((at (gesture)
              (let ((hit (find-hit backend x y modifiers)))
-               (values (pointer-facts gesture hit) (and hit (hit-native hit))))))
+               (values (pointer-facts backend gesture hit) (and hit (hit-native hit))))))
       (case name
         (:key (values (key-facts (canvas:key-chord-p chord))
                       (stage-focus (backend-stage backend))))

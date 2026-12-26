@@ -106,6 +106,10 @@
 (define-action (:scroll-wheel) (backend native hit)
   (scroll-by backend native (first *wheel*) (second *wheel*)))
 
+(define-action (:scroll-strip) (backend native hit)
+  (setf (view native :strip)
+        (clamp (+ (view native :strip) (first *wheel*) (second *wheel*)) 0 (native-strip native))))
+
 (define-action (:page-track) (backend native hit)
   (let* ((thumb (part-rectangle backend native :scroll-thumb))
          (across (bar-across-p (part-rectangle backend native :track)))
@@ -125,7 +129,7 @@
   "Where in TARGET the point is: a position and the key of the child it is about, or :ON and
 NIL for TARGET itself. The outer quarters of a child are before and after it."
   (let* ((child (if (eq (hit-part hit) :row)
-                    (nth (hit-index hit) (row-natives target))
+                    (row-native target (hit-index hit))
                     (loop for each = (hit-native hit) then (native-parent each)
                           while each
                           when (eq (native-parent each) target) return each)))

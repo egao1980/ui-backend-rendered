@@ -10,7 +10,10 @@
 ;;;   (:modal-node H) a dialog with :MODAL  (:dismiss H MODE) a dialog's or popover's
 ;;;   (:shortcut H CHORD) (:subscribed CHORD) (:focus H)
 ;;;   (:scrollable H) a viewport whose content does not fit
+;;;   (:wide-strip H) tabs that do not fit beside each other
 ;;;   (:resizable H) a split that takes a :CHANGE
+;;;   (:read-only H) a field with :READ-ONLY
+;;;   (:cursor-off H) the row or option the keys are on in H is disabled or not mounted
 ;;;   (:context-menu H M) (:draggable H) (:drop-target H)
 ;;;   (:captured H PART) the pointer is held by a drag of PART
 ;;; Facts of the event being judged:
@@ -18,7 +21,9 @@
 ;;;   (:pointer GESTURE PART H) H is the deepest node under the pointer, PART one of
 ;;;     its WIDGET-PARTS or :SELF; GESTURE is :press :click :double :triple :context
 ;;;     :drag :drop :move or :wheel
+;;;   (:pointed-off H) the row or option under the pointer is disabled or not mounted
 ;;; Answers: (:top H) (:modal 1) (:focus-order N H) (:hidden H) (:off H)
+;;;   (:refused ACTION H) H does not take ACTION now, and (:row-off H) because of its row
 ;;;   (:intent RANK ACTION H), the lowest rank is performed; (:cursor-shape SHAPE)
 
 (defparameter +focus-kinds+
@@ -179,6 +184,14 @@
     ("ArrowDown" :scroll-line-down) ("ArrowUp" :scroll-line-up))
   "Rank 45, on the nearest viewport that scrolls.")
 
+(defparameter +change-actions+
+  '(:check :option-next :option-previous :open-list :choose-option :step-up :step-down
+    :value-first :value-last :grab :edit)
+  "What a read-only field does not do. The caret, the selection and the focus stay.")
+
+(defparameter +row-actions+ '(:select :activate :choose-option :toggle-row)
+  "What needs a row or an option that is enabled and mounted.")
+
 (defparameter +derivations+
   '(;; ---- hidden and off are inherited ----
     (logic:rule (:hidden ?h) :- (:node ?h ?k) (not (:visible ?h)))
@@ -247,7 +260,11 @@
     (logic:rule (:in-window ?w ?h) :- (:in-window ?w ?p) (:child ?p ?h))
     (logic:rule (:elsewhere ?h) :- (:in-window ?w ?h) (not (:current ?w)))
     (logic:rule (:live ?h) :- (:reachable ?h) (not (:hidden ?h)) (not (:off ?h)))
-    (logic:rule (:typing 1) :- (:plain 1) (:focus ?h) (:node ?h ?k) (:text-kind ?k)))
+    (logic:rule (:typing 1) :- (:plain 1) (:focus ?h) (:node ?h ?k) (:text-kind ?k))
+    (logic:rule (:row-off ?h) :- (:cursor-off ?h) (:key ?c))
+    (logic:rule (:row-off ?h) :- (:pointed-off ?h))
+    (logic:rule (:refused ?a ?h) :- (:read-only ?h) (:change-action ?a))
+    (logic:rule (:refused ?a ?h) :- (:row-off ?h) (:row-action ?a)))
   "What the facts say about the tree.")
 
 (defparameter +intents+
@@ -268,10 +285,13 @@
     (logic:rule (:intent 15 :close ?f)
                 :- (:pointer :press ?p ?h) (:front ?f) (:dismiss ?f :any) (not (:inside ?f ?h)))
     (logic:rule (:intent 19 ?a ?h)
-                :- (:key ?c) (:focus ?h) (:list-open ?h) (:node ?h ?k) (:list-binding ?k ?c ?a))
-    (logic:rule (:intent 20 ?a ?h) :- (:key ?c) (:focus ?h) (:node ?h ?k) (:binding ?k ?c ?a))
+                :- (:key ?c) (:focus ?h) (:list-open ?h) (:node ?h ?k) (:list-binding ?k ?c ?a)
+                (not (:refused ?a ?h)))
     (logic:rule (:intent 20 ?a ?h)
-                :- (:pointer ?g ?p ?h) (:node ?h ?k) (:pointer-binding ?k ?g ?p ?a) (:live ?h))
+                :- (:key ?c) (:focus ?h) (:node ?h ?k) (:binding ?k ?c ?a) (not (:refused ?a ?h)))
+    (logic:rule (:intent 20 ?a ?h)
+                :- (:pointer ?g ?p ?h) (:node ?h ?k) (:pointer-binding ?k ?g ?p ?a) (:live ?h)
+                (not (:refused ?a ?h)))
     (logic:rule (:intent 20 :page-track ?h) :- (:pointer :press :track ?h) (:reachable ?h))
     (logic:rule (:intent 20 :grab ?h) :- (:pointer :press :scroll-thumb ?h) (:reachable ?h))
     (logic:rule (:intent 20 :drag ?s)
@@ -293,11 +313,14 @@
                 :- (:key ?c) (:scroll-key ?c ?a) (:focus ?h) (:scroller ?h ?s))
     (logic:rule (:intent 46 ?a ?s)
                 :- (:key ?c) (:scroll-key ?c ?a) (:top ?t) (:scroller ?t ?s))
+    (logic:rule (:intent 44 :scroll-strip ?h)
+                :- (:pointer :wheel :tab ?h) (:reachable ?h) (:wide-strip ?h))
     (logic:rule (:intent 45 :scroll-wheel ?s)
                 :- (:pointer :wheel ?p ?h) (:reachable ?h) (:scroller ?h ?s))
     (logic:rule (:intent 50 ?a 0) :- (:key ?c) (:global ?c ?a))
     (logic:rule (:intent 50 ?a 0) :- (:key ?c) (:window-global ?c ?a) (not (:modal 1)))
-    (logic:rule (:intent 60 :edit ?h) :- (:key ?c) (:focus ?h) (:node ?h ?k) (:text-kind ?k))
+    (logic:rule (:intent 60 :edit ?h)
+                :- (:key ?c) (:focus ?h) (:node ?h ?k) (:text-kind ?k) (not (:refused :edit ?h)))
     ;; ---- the cursor ----
     (logic:rule (:cursor-shape ?s)
                 :- (:pointer ?g ?p ?h) (:node ?h ?k) (:cursor ?k ?p ?s) (:live ?h))
@@ -316,6 +339,8 @@
   (append
    (loop for kind in +focus-kinds+ collect `(logic:rule (:focus-kind ,kind)))
    (loop for kind in +text-kinds+ collect `(logic:rule (:text-kind ,kind)))
+   (loop for action in +change-actions+ collect `(logic:rule (:change-action ,action)))
+   (loop for action in +row-actions+ collect `(logic:rule (:row-action ,action)))
    (table-rules :binding +bindings+)
    (table-rules :list-binding +list-bindings+)
    (table-rules :surface-binding +surface-bindings+)

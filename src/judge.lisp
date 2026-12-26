@@ -49,6 +49,8 @@
          (:popover (list (list :dismiss handle (or (prop native :dismiss) :any)))))
        (when chord (list (list :shortcut handle chord)))
        (when-true (scrolls-p native) :scrollable)
+       (when-true (native-strip native) :wide-strip)
+       (when-true (prop native :read-only) :read-only)
        (when-true (and (eq kind :split) (prop native :on-change)) :resizable)
        (when menu (list (list :context-menu handle (native-handle menu))))
        (when-true (prop native :drag) :draggable)
@@ -103,13 +105,22 @@
 
 ;;; ---- one event ----
 
-(defun standing-facts (stage)
-  "What changes too often to be kept in the program: the focus, and a grab."
-  (append (when (stage-focus stage)
-            (list (list :focus (native-handle (stage-focus stage)))))
-          (when (stage-grab stage)
-            (list (list :captured (native-handle (grab-native (stage-grab stage)))
-                        (grab-part (stage-grab stage)))))))
+(defun cursor-off-p (backend native)
+  "True when the row or option the keys are on in NATIVE is not for taking."
+  (let ((index (cond ((eq native (stage-open-list (backend-stage backend)))
+                      (view native :option))
+                     ((member (native-kind native) '(:listbox :tree))
+                      (current-row backend native)))))
+    (and index (row-off-p backend native index))))
+
+(defun standing-facts (backend)
+  "What changes too often to be kept in the program: the focus, its cursor, and a grab."
+  (let* ((stage (backend-stage backend)) (focus (stage-focus stage)) (grab (stage-grab stage)))
+    (append (when focus (list (list :focus (native-handle focus))))
+            (when (and focus (cursor-off-p backend focus))
+              (list (list :cursor-off (native-handle focus))))
+            (when grab
+              (list (list :captured (native-handle (grab-native grab)) (grab-part grab)))))))
 
 (defun plain-chord-p (chord)
   "True when CHORD would type a character."
@@ -121,9 +132,13 @@
 (defun key-facts (chord)
   (cons (list :key chord) (when (plain-chord-p chord) (list (list :plain 1)))))
 
-(defun pointer-facts (gesture hit)
+(defun pointer-facts (backend gesture hit)
   (when hit
-    (list (list :pointer gesture (hit-part hit) (native-handle (hit-native hit))))))
+    (let* ((native (hit-native hit)) (handle (native-handle native)))
+      (list* (list :pointer gesture (hit-part hit) handle)
+             (when (and (member (hit-part hit) '(:row :option :toggle))
+                        (row-off-p backend native (hit-index hit)))
+               (list (list :pointed-off handle)))))))
 
 (defun judge (backend facts)
   "The intent of the lowest rank for the event FACTS state: (RANK ACTION HANDLE) or NIL. Of
@@ -131,14 +146,14 @@ two of one rank the first in logic-protocol's order is taken, always the same."
   (let ((stage (backend-stage backend)) (best nil))
     (when facts
       (count-one backend :programs)
-      (dolist (intent (ask stage '(:intent ?r ?a ?h) (append facts (standing-facts stage))) best)
+      (dolist (intent (ask stage '(:intent ?r ?a ?h) (append facts (standing-facts backend))) best)
         (when (or (null best) (< (first intent) (first best)))
           (setf best intent))))))
 
 (defun reasons (backend facts intent target)
   "RENDERED-EXPLAIN's plist for INTENT, or for none with the native TARGET."
   (let* ((stage (backend-stage backend)) (program (stage-program stage))
-         (assume (append facts (standing-facts stage))))
+         (assume (append facts (standing-facts backend))))
     (flet ((proof (fact) (logic:explain program fact :assume assume))
            (holds (fact) (logic:holds-p program fact :assume assume)))
       (if intent
@@ -151,6 +166,7 @@ two of one rank the first in logic-protocol's order is taken, always the same."
                 (loop for (name fact) in (append
                                           (when target
                                             (let ((handle (native-handle target)))
-                                              `((:off (:off ,handle)) (:hidden (:hidden ,handle)))))
+                                              `((:off (:off ,handle)) (:hidden (:hidden ,handle))
+                                                (:read-only (:read-only ,handle)) (:row-off (:row-off ,handle)))))
                                           '((:modal (:modal 1))))
                       when (holds fact) collect (list name (proof fact))))))))

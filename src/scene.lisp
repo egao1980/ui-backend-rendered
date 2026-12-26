@@ -25,21 +25,21 @@
     (flet ((at (part index) (if index (list part index) t)))
       (case (native-kind native)
         (:radio-group (at :option (or (value-index props) 0)))
-        (:tabs (at :tab (or (position (getf props :active) (getf props :tabs)
-                                      :key #'car :test #'equal)
-                            0)))
+        (:tabs (list :tab (active-tab props)))
         (:table (if (view native :column)
                     (list :header (view native :column))
                     (at :row (view native :row))))
         ((:listbox :tree) (at :row (view native :row)))
         (:alert (at :button (or (view native :button) 0)))
-        (:file-chooser (if (view native :button) (list (view native :button) nil) t))
+        (:file-chooser (list (or (view native :button) :text) nil))
         (t t)))))
 
 (defun value-index (props)
-  "The position of the option that is the value, or NIL."
-  (and (getf props :value)
-       (position (getf props :value) (getf props :options) :key #'option-key :test #'equal)))
+  "The index of the option that is the value, or NIL."
+  (let ((at (and (getf props :value)
+                 (position (getf props :value) (getf props :options)
+                           :key #'option-key :test #'equal))))
+    (and at (given-index props at))))
 
 (defun text-ends (backend native)
   "The anchor and the caret of a text field, two indices of its text."
@@ -61,6 +61,7 @@
 (defun scroll-states (native)
   "The offset, and what a scroll bar needs when it is not a widget's own."
   (append (unless (equal (offset native) '(0 0)) (list :scroll (offset native)))
+          (when (native-strip native) (list :strip (view native :strip)))
           (when (and (scrolls-children-p native) (native-extent native))
             (list :extent (native-extent native) :viewport (native-viewport native)))))
 

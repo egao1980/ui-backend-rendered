@@ -222,6 +222,8 @@ room and as high as that, but LEAST high."
             (setf (native-viewport native) (rectangle-at path)
                   (native-extent native) (layout:layout-tree-extent tree path))
             (set-own-viewport backend native)))
+      (when (and (eq (native-kind native) :tabs) (native-rectangle native))
+        (place-strip backend native))
       (dolist (child (flow-children native))
         (place backend child dx dy)))))
 
@@ -233,6 +235,23 @@ room and as high as that, but LEAST high."
                   (native-given native) (native-rectangle native) (backend-context backend)))
     (setf (native-viewport native) viewport
           (native-extent native) (when viewport (list width height)))))
+
+(defun place-strip (backend native)
+  "Tabs that do not fit beside each other scroll. The active one comes into view when it is
+another or the room is; in between the wheel moves them."
+  (multiple-value-bind (places total)
+      (tab-places :tabs (widget-props (backend-run backend) native) (native-given native)
+                  (backend-context backend))
+    (let* ((room (third (native-rectangle native)))
+           (limit (max 0 (- total room)))
+           (active (nth (active-tab (widget-props (backend-run backend) native)) places))
+           (strip (or (view native :strip) 0)))
+      (unless (or (null active) (equal (list active room) (view native :strip-shows)))
+        (destructuring-bind (left width) active
+          (setf strip (min left (max strip (- (+ left width) room)))
+                (view native :strip-shows) (list active room))))
+      (setf (view native :strip) (clamp strip 0 limit)
+            (native-strip native) (when (plusp limit) limit)))))
 
 (defun place-float (backend native window)
   "Lay NATIVE, a float at the corner, at its place in the rectangle WINDOW."
@@ -296,7 +315,7 @@ of a menu in a list beside its line. Items without room are scrolled."
                              (inset-height (frame-insets context look)))
                           context)))
     (multiple-value-bind (viewport extent)
-        (option-viewport context look list (length (getf props :options)))
+        (option-viewport context look list (all-rows kind props))
       (setf (native-list native) list
             (native-viewport native) viewport
             (native-extent native) (list (third viewport) extent)))))

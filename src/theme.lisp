@@ -24,18 +24,53 @@ class of the same name. NIL for anything else."
   "The key of a row of a tree, (LABEL LEVEL EXPANDED [:KEY KEY] [:LEAF T])."
   (getf (cdddr item) :key))
 
+;;; The data may be some of the rows only: :TOTAL says how many there are, and :OFFSET, the
+;;; index of the first one given, or :INDICES, that of each, says which these are.
+
+(defun given-rows (kind props)
+  (getf props (ecase kind
+                (:table :rows)
+                (:tree :items)
+                ((:listbox :combobox :select-input :radio-group) :options))))
+
+(defun all-rows (kind props)
+  "The number of rows, given or not."
+  (let ((given (length (given-rows kind props))) (indices (getf props :indices)))
+    (cond ((eq kind :table) given)
+          (indices (max (or (getf props :total) 0) (1+ (first (last indices)))))
+          (t (max (or (getf props :total) 0) (+ (or (getf props :offset) 0) given))))))
+
+(defun row-datum (kind props index)
+  "The row at INDEX as data, or NIL when it is not given."
+  (let* ((indices (and (not (eq kind :table)) (getf props :indices)))
+         (at (cond (indices (position index indices))
+                   ((eq kind :table) index)
+                   (t (- index (or (getf props :offset) 0))))))
+    (when (and at (>= at 0))
+      (nth at (given-rows kind props)))))
+
+(defun given-index (props at)
+  "The index of the row given as the one numbered AT."
+  (if (getf props :indices)
+      (nth at (getf props :indices))
+      (+ at (or (getf props :offset) 0))))
+
 (defun row-key (kind props index)
-  "What :SELECTED holds for the row at INDEX."
-  (let ((rows (getf props (ecase kind (:table :rows) (:listbox :options) (:tree :items)))))
+  "What :SELECTED holds for the row at INDEX, or NIL when the row is not given."
+  (let ((row (row-datum kind props index)))
     (ecase kind
-      (:table (or (first (nth index rows)) index))
-      (:listbox (option-key (nth index rows)))
-      (:tree (item-key (nth index rows))))))
+      (:table (or (first row) index))
+      (:listbox (option-key row))
+      (:tree (item-key row)))))
 
 (defun row-selected-p (kind props index)
   "True when the row at INDEX is selected; INDEX is NIL for no row in particular."
   (let ((key (and index (row-key kind props index))))
     (and key (member key (getf props :selected) :test #'equal) t)))
+
+(defun active-tab (props)
+  "The index of the active tab; the first when none is said to be."
+  (or (position (getf props :active) (getf props :tabs) :key #'car :test #'equal) 0))
 
 (defun sort-direction (props index)
   ":ASCENDING or :DESCENDING when the table is sorted by the column at INDEX, else NIL."
@@ -72,13 +107,15 @@ each part that is not one of a row."
               (and (getf props :value)
                    (equal (option-key (nth index (getf props :options))) (getf props :value)))
               (and (getf props :checked) t)))
-    (:tab (equal (car (nth index (getf props :tabs))) (getf props :active)))
+    (:tab (eql index (active-tab props)))
     (:header (and (sort-direction props index) t))
     (:row (row-selected-p kind props index))))
 
-(defun disabled-p (props states)
-  "True when the node or something above it is not enabled."
-  (or (getf states :disabled) (not (getf props :enabled t))))
+(defun disabled-p (props states &optional part index)
+  "True when the node or something above it is not enabled, or its row at INDEX is not."
+  (or (getf states :disabled)
+      (not (getf props :enabled t))
+      (and (member part '(:row :option :toggle)) (member index (getf props :off-rows)) t)))
 
 (defun theme-variant (kind props states part index variant)
   "The variant of the part; VARIANT is what its row in the table says."
@@ -104,7 +141,7 @@ name or (NAME INDEX), of a widget: three values."
         (values component
                 (theme-variant kind props states part index variant)
                 (append
-                 (when (disabled-p props states) '(:disabled))
+                 (when (disabled-p props states part index) '(:disabled))
                  (when (state-on-part-p (getf states :hover) part index) '(:hover))
                  (when (state-on-part-p (getf states :pressed) part index) '(:pressed))
                  (when (state-on-part-p (getf states :focused) part index) '(:focused))

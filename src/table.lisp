@@ -100,7 +100,7 @@ equally; with too little every column gives up the same part of its width."
                   ;; right after the text, in the padding when there is no more room
                   (let* ((wide (look-metric context look :arrow-size))
                          (high (snap context (/ wide 2)))
-                         (gap (metric context :line-width))
+                         (gap (* 2 (metric context :line-width)))
                          (at (if (eq (column-align column) :start)
                                  (+ (first room) width gap)
                                  (+ (first room) (third room) gap))))

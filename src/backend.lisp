@@ -114,9 +114,23 @@ native system subclasses it and gives it a host."))
     (check-type clock (member :real :virtual)))
   (setf (backend-program backend)
         (logic:make-program :rules (rendered-backend-rules backend)))
+  (check-actions (rendered-backend-rules backend))
   (new-stage backend)
   ;; checks the theme, scheme, scale, measurer and images
   (renew-context backend))
+
+(defun check-actions (rules)
+  "Signal a TYPE-ERROR for an action RULES name that there is not, before a key would."
+  (dolist (rule rules)
+    (let* ((head (and (consp rule) (second rule)))
+           (action (case (and (consp head) (first head))
+                     (:intent (third head))
+                     ((:binding :list-binding :surface-binding :pointer-binding :scroll-key
+                       :global :window-global)
+                      (first (last head)))
+                     (t '?none))))
+      (when (keywordp action)
+        (check-type action (satisfies action-p))))))
 
 (defun make-rendered-backend (&rest options &key host measurer theme scheme scale width height
                                               rules clock images)
