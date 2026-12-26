@@ -96,32 +96,47 @@
                               :on-search '(:set :v) :on-change '(:set :val) options)))
                '(:v "" :val nil)))
 
-(deftest-parametrize a-choice-starts-the-history-anew
-    ((title options)
-     ("an option" ())
-     ("with free text" '(:free t)))
+(deftest-parametrize a-choice-is-a-record-with-its-key
+    ((title options back over)
+     ("an option" ()
+      '((("main" "x") :search "pe"))
+      '((("main" "x") :search "Pear")))
+     ("with free text" '(:free t)
+      '((("main" "x") :search "pe") (("main" "x") :change "pe"))
+      '((("main" "x") :search "Pear") (("main" "x") :change "pear"))))
   (testing title
-    (let ((run (apply #'start-combobox options)))
+    (let ((run (apply #'start-combobox options)) (chosen '((("main" "x") :change "pear"))))
       (focus run +field+)
       (play run '(:type "pe"))
-      (ok (equal (undo-counts run) '(1 . 0)))
-      (ok (equal (press run "ArrowDown" "ArrowDown" "Enter") '((("main" "x") :change "pear"))))
-      (ok (equal (undo-counts run) '(0 . 0)))
-      (ok (null (press run "Ctrl+z" "Ctrl+z" "Ctrl+y" "Ctrl+y")))
-      (ok (equal (shown-in run) "Pear"))
+      (ok (equal (press run "ArrowDown" "ArrowDown" "Enter") chosen))
+      (ok (equal (undo-counts run) '(2 . 0)))
       (ok (equal (caret-of run) 4) "the caret is behind it")
-      ;; what is typed from now on is undone as ever
+      (loop repeat 2
+            do (ok (equal (press run "Ctrl+z") back) "a typed text again")
+               (ok (equal (shown-in run) "pe"))
+               (ok (equal (undo-counts run) '(1 . 1)))
+               (ok (equal (press run "Ctrl+y") chosen) "the key and not the label")
+               (ok (equal (shown-in run) "Pear"))
+               (ok (equal (undo-counts run) '(2 . 0))))
+      ;; back to it from what was typed behind it: the text is the option's again
       (play run '(:type "s"))
-      (ok (equal (undo-counts run) '(1 . 0)))
-      (press run "Ctrl+z")
+      (ok (equal (undo-counts run) '(3 . 0)))
+      (ok (equal (press run "Ctrl+z") over))
       (ok (equal (shown-in run) "Pear")))))
 
 (deftest the-label-that-was-typed-is-chosen
+  ;; the text stays and the value is another: a record all the same
   (let ((run (start-combobox)))
     (focus run +field+)
     (play run '(:type "Pear"))
     (press run "ArrowDown" "ArrowDown" "Enter")
-    (ok (equal (undo-counts run) '(0 . 0)))))
+    (ok (equal (undo-counts run) '(2 . 0)))
+    (ok (equal (press run "Ctrl+z" "Ctrl+y")
+               '((("main" "x") :search "Pear") (("main" "x") :change "pear"))))
+    (ok (equal (shown-in run) "Pear"))
+    ;; the same option again is nothing
+    (press run "ArrowDown" "ArrowDown" "Enter")
+    (ok (equal (undo-counts run) '(2 . 0)))))
 
 (deftest an-agent-chooses
   (let ((run (start-on (make-backend)
@@ -139,7 +154,89 @@
     (ui:ui-act +field+ :change :value "pear" :run run)
     (ui:ui-run-step run)
     (ok (equal (shown-in run) "Pear"))
-    (ok (equal (undo-counts run) '(0 . 0)))))
+    (ok (equal (undo-counts run) '(2 . 0)))
+    (ok (equal (press run "Ctrl+z") '((("main" "x") :search "pe"))))
+    (ok (equal (shown-in run) "pe"))
+    (ok (equal (press run "Ctrl+y") '((("main" "x") :change "pear"))))
+    (ok (equal (shown-in run) "Pear"))))
+
+(deftest two-choices-are-two-records
+  (let ((run (start-combobox)))
+    (focus run +field+)
+    (press run "ArrowDown" "ArrowDown" "Enter")
+    (press run "ArrowDown" "ArrowUp" "ArrowUp" "Enter")
+    (ok (equal (shown-in run) "Apple"))
+    (ok (equal (undo-counts run) '(2 . 0)))
+    (press run "Ctrl+z")
+    (ok (equal (shown-in run) "Pear"))
+    (press run "Ctrl+z")
+    (ok (equal (undo-counts run) '(0 . 2)))
+    (ok (equal (press run "Ctrl+y" "Ctrl+y")
+               '((("main" "x") :change "pear") (("main" "x") :change "apple"))))
+    (ok (equal (shown-in run) "Apple"))))
+
+(deftest the-choice-before-shows-without-a-text-of-the-program
+  (let ((run (start-uncontrolled :on-search '(:set :q) :on-change '(:set :val))))
+    (focus run +field+)
+    (press run "ArrowDown" "ArrowDown" "Enter")
+    (press run "ArrowDown" "ArrowUp" "ArrowUp" "Enter")
+    (ok (member "Oslo" (texts (picture run)) :test #'equal))
+    (press run "Ctrl+z")
+    (ok (member "Rome" (texts (picture run)) :test #'equal))))
+
+(defun start-uncontrolled (&rest options)
+  "A combobox beside a text, whose program gives it neither :TEXT nor, without OPTIONS, :VALUE."
+  (start-nodes (lambda (model)
+                 (list (ui:text (format nil "<~A>" (getf model :q)) :key "z")
+                       (apply #'ui:combobox "t" (list (ui:option "Oslo" :key "oslo")
+                                                      (ui:option "Rome" :key "rome"))
+                              :key "x" :value (getf model :val) options)))
+               '(:q "" :val nil)))
+
+(deftest-parametrize what-is-typed-shows-without-a-text-of-the-program
+    ((title options)
+     ("the search is ignored" '(:on-search :ignored))
+     ("the model changes" '(:on-search (:set :q)))
+     ("nobody searches" ())
+     ("free text" '(:free t :on-search (:set :q) :on-change (:set :val)))
+     ("free text, changes alone" '(:free t :on-change (:set :q))))
+  (testing title
+    (let ((run (apply #'start-uncontrolled options)))
+      (focus run +field+)
+      (input run :text :text "o")
+      (ok (member "o" (texts (picture run)) :test #'equal))
+      (input run :text :text "x")
+      (ok (member "ox" (texts (picture run)) :test #'equal))
+      (ok (equal (undo-counts run) '(1 . 0)))
+      (press run "Ctrl+z")
+      (ok (not (member "ox" (texts (picture run)) :test #'equal)))
+      (press run "Ctrl+y")
+      (ok (member "ox" (texts (picture run)) :test #'equal)))))
+
+(deftest what-an-agent-searches-shows
+  (let ((run (start-on (make-backend)
+                       (program (lambda (model)
+                                  (declare (ignore model))
+                                  (ui:window
+                                   (list (ui:combobox "t" (list (ui:option "Oslo" :key "oslo"))
+                                                      :key "x" :on-search :ignored))
+                                   :key "main" :title "T")))
+                       :agent-access :act)))
+    (ui:ui-act +field+ :search :value "os" :run run)
+    (ui:ui-run-step run)
+    (ok (equal (shown-in run) "os"))))
+
+(deftest a-program-that-took-the-text-takes-it-away
+  (let ((run (start-nodes (lambda (model)
+                            (list (ui:combobox "t" (list (ui:option "Oslo" :key "oslo"))
+                                               :key "x" :text (getf model :v)
+                                               :on-search '(:set :v))))
+                          '(:v nil))))
+    (focus run +field+)
+    (play run '(:type "os"))
+    (ok (equal (shown-in run) "os"))
+    (set-model run :v nil)
+    (ok (null (texts (picture run))))))
 
 ;;; ---- the answer ----
 

@@ -52,10 +52,10 @@ it."
     (cond ((member (native-kind native) +text-kinds+)
            (when new-p (take-value backend native :change (list value)))
            (when label
-             (setf (view native :typed) label)
-             (start-anew native)
+             (setf (view native :typed) label (view native :chosen) t)
              (changed backend native))
-           (adopt backend native :user)
+           (adopt backend native :user
+                  (and label (or new-p (not (equal label (view native :seen)))) (list value)))
            (when new-p (tell backend native :change value)))
           (new-p (send backend native :change value)))))
 

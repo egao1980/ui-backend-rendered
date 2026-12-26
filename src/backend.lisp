@@ -308,7 +308,8 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
     (set-prop native prop value)
     (touch-field backend native)
     ;; the program says what a combobox shows from now on
-    (when (and (eq (native-kind native) :combobox) (member prop '(:text :value)))
+    (when (and (eq (native-kind native) :combobox) (member prop '(:text :value))
+               (or value (not (taken-back-p stage native prop))))
       (setf (view native :typed) nil))
     ;; and what a chooser shows, once its path was chosen
     (when (and (eq prop :directory) (view native :chosen))
@@ -394,22 +395,21 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
   (let* ((native (find-native backend handle))
          (stage (backend-stage backend))
          (written (and native (member (native-kind native) +typed-kinds+)
-                       (member action '(:change :search)))))
+                       (member action '(:change :search))))
+         (given '()))
     ;; what a person typed before comes first
     (empty-outbox backend)
     (end-answer backend)
+    (when written (setf given (given-props stage native)))
     (take-value backend native action payload)
     (when written
-      (show-given backend native action)
-      ;; its value is an option
-      (when (and (eq (native-kind native) :combobox) (eq action :change))
-        (start-anew native))
-      (setf (stage-answering stage) (remove native (stage-answering stage) :key #'first))
-      (adopt backend native :agent))
+      (let ((option-p (show-given backend native action (first payload))))
+        (setf (stage-answering stage) (remove native (stage-answering stage) :key #'first))
+        (adopt backend native :agent (and option-p (list (first payload))))))
     (when (and (eq action :click) (eq (native-kind native) :menu-item))
       (close-menus backend))
     (multiple-value-prog1 (call-next-method)
-      (when written (expect-answer stage native))
+      (when written (expect-answer stage native given))
       (settle backend))))
 
 (defmethod ui:backend-focus ((backend rendered-backend) handle)

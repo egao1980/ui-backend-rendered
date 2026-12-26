@@ -184,4 +184,7 @@ three values."
           (funcall (if (eq action :undo) #'undo-edit #'redo-edit) history
                    (real-text backend native))
         (when text
-          (write-text backend native text anchor caret))))))
+          (let ((last (first (history-undos history))))
+            (write-text backend native text anchor caret
+                        :choice (and last (edit-choice last))
+                        :chosen-p (eq action :redo))))))))

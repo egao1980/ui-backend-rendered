@@ -58,10 +58,28 @@ selection begins at ANCHOR, stays where it began with EXTEND, and else is empty.
 
 ;;; ---- telling the program ----
 
-(defun expect-answer (stage native)
-  "What the program sets in NATIVE from now on is its answer."
+(defun given-props (stage native)
+  "The :TEXT and :VALUE the program gave NATIVE, without what events it has not answered report."
+  (destructuring-bind (&optional known heard-p given)
+      (assoc native (stage-answering stage))
+    (if (and known (not heard-p))
+        given
+        (list :text (prop native :text) :value (prop native :value)))))
+
+(defun expect-answer (stage native &optional (given (given-props stage native)))
+  "What the program sets in NATIVE from now on is its answer. GIVEN is what it had given before."
   (setf (stage-answering stage)
-        (cons (list native nil) (remove native (stage-answering stage) :key #'first))))
+        (cons (list native nil given)
+              (remove native (stage-answering stage) :key #'first))))
+
+(defun taken-back-p (stage native prop)
+  "True when a PROP of NIL that comes now is no word of the program about what was typed into the
+combobox NATIVE: it gave none before either, and the run only takes back what the event reported."
+  (destructuring-bind (&optional known heard-p given)
+      (assoc native (stage-answering stage))
+    (and known (not heard-p) (null (getf given prop))
+         ;; the value of an option is the program's to take or to refuse
+         (not (and (eq prop :value) (view native :chosen))))))
 
 (defun deliver (backend native event value)
   "Tell the program. What it sets before the next input is its answer, also while it is told."
@@ -96,29 +114,46 @@ agent's."
 
 (defun set-text (backend native text)
   (case (native-kind native)
-    (:combobox (setf (view native :typed) text) (changed backend native))
+    (:combobox (setf (view native :typed) text (view native :chosen) nil)
+               (changed backend native))
     (:file-chooser (setf (view native :path) text (view native :chosen) nil)
                    (changed backend native))
     (t (set-prop native :value text)
        (setf (stage-stale-p (backend-stage backend)) t)))
   (setf (view native :seen) text))
 
-(defun show-given (backend native event)
-  "What a combobox shows after EVENT gave it a :TEXT, for :SEARCH, or a :VALUE, for :CHANGE."
+(defun show-given (backend native event given)
+  "What a combobox shows after EVENT gave it GIVEN: a text for :SEARCH, a value for :CHANGE. True
+when that is the key of an option, which is chosen then."
   (when (eq (native-kind native) :combobox)
-    (setf (view native :typed)
-          (when (eq event :change) (chosen-label (props-of backend native))))
-    (changed backend native)))
+    (let* ((props (props-of backend native)) (change-p (eq event :change))
+           (option-p (and change-p
+                          (or (not (prop native :free))
+                              (member given (getf props :options)
+                                      :key #'option-key :test #'equal))
+                          t)))
+      (setf (view native :typed) (if change-p (chosen-label props) (shown given))
+            (view native :chosen) option-p)
+      (changed backend native)
+      option-p)))
 
-(defun write-text (backend native text anchor caret)
-  "TEXT with its selection is in NATIVE now, and the program hears of it."
+(defun write-text (backend native text anchor caret &key choice chosen-p)
+  "TEXT with its selection is in NATIVE now, and the program hears of it. With CHOICE, (KEY), it is
+the label of a chosen option, whose value is KEY and not the label. CHOSEN-P: it is chosen again
+just now, else it is a text to search for as well."
   (set-text backend native text)
   (set-ends backend native anchor caret :before)
   (case (native-kind native)
     ;; the path is the chooser's own until it is chosen
     (:file-chooser nil)
-    (:combobox (tell backend native :search text)
-     (when (prop native :free) (tell backend native :change text)))
+    (:combobox
+     (setf (view native :chosen) (and choice t))
+     (cond ((and choice chosen-p) (tell backend native :change (first choice)))
+           ;; without :FREE the program's value stays the chosen one, whatever is typed over it, and
+           ;; so it does when the choice is undone
+           (t (tell backend native :search text)
+              (when (prop native :free)
+                (tell backend native :change (if choice (first choice) text))))))
     (t (tell backend native :change text))))
 
 (defun enter-edit (backend native what &key (inserted "") (kind what))
@@ -149,18 +184,18 @@ when the text stays the same."
 ;;; ---- a text that came another way ----
 
 (defun start-anew (native)
-  "The text NATIVE gets now was chosen and not written: undo does not go behind it, as the program
-has another value for it than the text."
+  "The text NATIVE gets now is of another matter than the one before: undo does not go behind it."
   (setf (view native :anew) t))
 
-(defun adopt (backend native author)
+(defun adopt (backend native author &optional choice)
   "Take over the text NATIVE has now: the caret follows it, and it is a record of its own, but
 for the answer of the :PROGRAM to an edit, which is a part of that. After START-ANEW there is none
-at all. AUTHOR is :PROGRAM, :AGENT or :USER."
+at all. AUTHOR is :PROGRAM, :AGENT or :USER. CHOICE is (KEY) when an option was chosen: a record
+also when its label was there before."
   (let* ((text (real-text backend native)) (seen (view native :seen))
          (stage (backend-stage backend)) (history (history-of backend native)))
     (setf (view native :seen) text)
-    (when (and seen (string/= text seen))
+    (when (and seen (or choice (string/= text seen)))
       (multiple-value-bind (anchor caret) (ends-in native (length seen))
         (let* ((secret (native-secrecy native))
                (answer-p (and (eq author :program)
@@ -174,8 +209,8 @@ at all. AUTHOR is :PROGRAM, :AGENT or :USER."
             (setf (stage-caret-moved-p stage) t))
           (cond ((null history))
                 (answer-p (amend-history history seen text new-anchor new-caret))
-                (t (add-edit history (edit-between :set seen text anchor caret
-                                                   new-anchor new-caret)))))))
+                (t (add-edit history (edit-between (if choice :choose :set) seen text anchor caret
+                                                   new-anchor new-caret choice)))))))
     (when (view native :anew)
       (setf (view native :anew) nil
             (view native :history) nil))))

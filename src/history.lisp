@@ -5,7 +5,8 @@
 ;;; its neighbours again (AMEND-HISTORY). This file knows no node either.
 
 (defstruct (edit (:copier nil))
-  "INSERTED is at POSITION in the text after, REMOVED in the one before."
+  "INSERTED is at POSITION in the text after, REMOVED in the one before. CHOICE is (KEY) of the
+option that was chosen, or NIL for an edit of the text alone."
   (kind nil :read-only t)
   (position 0 :read-only t)
   (removed "" :read-only t)
@@ -13,7 +14,8 @@
   (anchor-before 0 :read-only t)
   (caret-before 0 :read-only t)
   (anchor-after 0 :read-only t)
-  (caret-after 0 :read-only t))
+  (caret-after 0 :read-only t)
+  (choice nil :read-only t))
 
 (defstruct (history (:copier nil))
   (undos '())                           ; the last first; the top one ends at the text shown
@@ -34,12 +36,14 @@
 (defun edit-size (edit)
   (+ (length (edit-removed edit)) (length (edit-inserted edit))))
 
-(defun edit-between (kind old new anchor-before caret-before anchor-after caret-after)
-  "The EDIT that makes NEW of OLD, or NIL when they are the same."
+(defun edit-between (kind old new anchor-before caret-before anchor-after caret-after
+                     &optional choice)
+  "The EDIT that makes NEW of OLD, or NIL when they are the same and there is no CHOICE."
   (multiple-value-bind (start old-end new-end) (difference old new)
-    (when start
-      (make-edit :kind kind :position start
-                 :removed (subseq old start old-end) :inserted (subseq new start new-end)
+    (when (or start choice)
+      (make-edit :kind kind :position (or start 0) :choice choice
+                 :removed (if start (subseq old start old-end) "")
+                 :inserted (if start (subseq new start new-end) "")
                  :anchor-before anchor-before :caret-before caret-before
                  :anchor-after anchor-after :caret-after caret-after))))
 
@@ -56,7 +60,7 @@
   "True when NEXT goes on with LAST: typing up to the next word, or the same deletion again."
   (let ((position (edit-position next)) (start (edit-position last)) (end (edit-end last)))
     (and (eq (edit-kind last) (edit-kind next))
-         (not (member (edit-kind next) '(:paste :cut :commit :set)))
+         (not (member (edit-kind next) '(:paste :cut :commit :set :choose)))
          (= (edit-caret-before next) (edit-anchor-before next) (edit-caret-after last))
          (<= position end)
          (>= (+ position (length (edit-removed next))) start)
@@ -126,7 +130,8 @@
 on both sides of it are made again. One that changes nothing any more goes."
   (flet ((again (edits before after anchor-before caret-before anchor-after caret-after)
            (let ((edit (edit-between (edit-kind (first edits)) before after
-                                     anchor-before caret-before anchor-after caret-after)))
+                                     anchor-before caret-before anchor-after caret-after
+                                     (edit-choice (first edits)))))
              (if edit (cons edit (rest edits)) (rest edits)))))
     (let ((undo (first (history-undos history))) (redo (first (history-redos history))))
       (when undo
