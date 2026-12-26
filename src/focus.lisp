@@ -112,6 +112,6 @@ the first in the order has it when nothing else does."
   "Tell the host where the caret stands when it moved."
   (let ((stage (backend-stage backend)) (place (focus-caret backend)))
     (unless (equal place (stage-caret-place stage))
-      (setf (stage-caret-place stage) place)
       (when place
-        (apply #'host-place-input-method (rendered-backend-host backend) place)))))
+        (apply #'host-place-input-method (rendered-backend-host backend) place))
+      (setf (stage-caret-place stage) place))))

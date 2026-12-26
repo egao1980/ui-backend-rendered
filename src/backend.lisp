@@ -91,6 +91,8 @@ whether a commit came since.")
                :documentation "The (TYPE MULTILINE) the host was told, or NIL.")
    (composition :initform nil :accessor stage-composition
                 :documentation "The COMPOSITION an input method shows, or NIL.")
+   (cancel-owed :initform nil :accessor stage-cancel-owed-p
+                :documentation "True when the host is still to forget a composition.")
    (composed :initform nil :accessor stage-composed-p
              :documentation "True right after a composition ended: a text now is its commit.")
    ;; time

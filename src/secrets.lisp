@@ -10,8 +10,10 @@
 ;;; screen's own natives are not touched.
 
 (defun note-secrecy (backend)
-  "Ask the run again which natives are secret, after a mark or a place in the tree changed."
-  (let ((stage (backend-stage backend)) (run (backend-run backend)) (any nil))
+  "Ask the run again which natives are secret, after a mark or a place in the tree changed. A text
+field whose mark came or went forgets what it had."
+  (let* ((stage (backend-stage backend)) (run (backend-run backend)) (any nil)
+         (composition (stage-composition stage)) (drop nil))
     (when (stage-secrecy-stale-p stage)
       (dolist (root (stage-roots stage))
         (walk (lambda (native)
@@ -23,10 +25,14 @@
                     (changed backend native)
                     (when (and (member (native-kind native) +text-kinds+)
                                (not (and secrecy before)))
-                      (forget-field backend native)))))
+                      (forget-field backend native)
+                      (when (and composition (eq native (composition-native composition)))
+                        (setf drop t))))))
               root))
       (setf (stage-secret-p stage) any
-            (stage-secrecy-stale-p stage) nil))))
+            (stage-secrecy-stale-p stage) nil)
+      ;; last: this one calls the host, which may fail
+      (when drop (drop-composition backend)))))
 
 ;;; ---- what a capture has in place of a prop ----
 

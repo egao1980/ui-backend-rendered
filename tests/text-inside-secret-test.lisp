@@ -167,7 +167,8 @@ a button; the focus on it and the caret at its start. An open field of its own i
       (ui:ui-run-step run)
       (ok (equal (core:rendered-undo-counts run +inside+) '(0 . 0)))
       (ok (null (press run "Ctrl+z")))
-      (ok (equal (core:rendered-text-selection run +inside+) '(5 . 5)) "held to the text")
+      (ok (equal (core:rendered-text-selection run +inside+) '(0 . 0))
+          "at the start: where it was tells a length")
       (play run '(:type "er"))
       (ok (equal (core:rendered-undo-counts run +inside+) '(1 . 0)) "and it has records again"))))
 
@@ -176,6 +177,10 @@ a button; the focus on it and the caret at its start. An open field of its own i
     (compose run "geheim" 1 2)
     (ok (equal (getf (core:rendered-composition run) :text) "geheim"))
     (set-model run :secret t)
+    ;; as what else the field kept; what is composed from now on is a secret's
+    (ok (null (core:rendered-composition run)))
+    (ok (= 1 (length (calls-of host :cancel-composition))))
+    (compose run "geheim" 1 2)
     (ok (eq (getf (core:rendered-composition run) :text) :redacted))
     (ok (not (tells-p (picture run) "geheim")))
     (ok (not (tells-p (core:rendered-draw-list run nil t) "geheim")))

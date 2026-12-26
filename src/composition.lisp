@@ -36,23 +36,35 @@ clause are, and the caret."
          (length (min (or length 0) (- (length text) start)))
          (stage (backend-stage backend)))
     (setf (stage-caret-moved-p stage) t
+          ;; the input method is at another one: that is not to be cancelled
+          (stage-cancel-owed-p stage) nil
           (stage-composition stage)
           (make-composition :native native :text text :start start :length length))))
 
+(defun cancel-composition (backend)
+  "Tell the input method to forget what is composed; again later when that fails."
+  (let ((stage (backend-stage backend)))
+    (setf (stage-cancel-owed-p stage) t)
+    (host-cancel-composition (rendered-backend-host backend))
+    (setf (stage-cancel-owed-p stage) nil)))
+
 (defun drop-composition (backend)
-  "Forget what is composed, in the input method too -> it, or NIL."
-  (let* ((stage (backend-stage backend)) (composition (stage-composition stage)))
-    (when composition
+  "Forget what is composed, in the input method too."
+  (let ((stage (backend-stage backend)))
+    (when (stage-composition stage)
       (setf (stage-composition stage) nil)
-      (host-cancel-composition (rendered-backend-host backend))
-      composition)))
+      (cancel-composition backend))))
 
 (defun end-composition (backend)
   "The core ends a composition by itself: what a person sees stays, entered as it stands."
-  (let ((composition (drop-composition backend)))
-    (when (and composition (open-field-p backend (composition-native composition)))
-      (enter-text backend (composition-native composition) (composition-text composition)
-                  :commit))))
+  (let* ((stage (backend-stage backend)) (composition (stage-composition stage)))
+    (when composition
+      (setf (stage-composition stage) nil)
+      ;; first, so that a host that fails loses no text
+      (when (open-field-p backend (composition-native composition))
+        (enter-text backend (composition-native composition) (composition-text composition)
+                    :commit))
+      (cancel-composition backend))))
 
 (defun drop-lost-composition (backend)
   "A field that went away or takes no text now has nothing composed in it."
@@ -114,7 +126,9 @@ clause are, and the caret."
 (defun report-text-input (backend)
   "Tell the host what text to take when that changed."
   (let ((stage (backend-stage backend)) (wanted (wanted-text-input backend)))
+    (when (stage-cancel-owed-p stage) (cancel-composition backend))
     (unless (equal wanted (stage-text-input stage))
-      (setf (stage-text-input stage) wanted)
       (host-set-text-input (rendered-backend-host backend) (first wanted)
-                           :multiline (second wanted)))))
+                           :multiline (second wanted))
+      ;; a call that failed is made again
+      (setf (stage-text-input stage) wanted))))

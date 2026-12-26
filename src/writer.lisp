@@ -267,17 +267,19 @@ entry is replaced whole; nothing of a secret."
     (report-field backend native)))
 
 (defun forget-field (backend native)
-  "NATIVE became a secret or is none any more: no record has a text from before, and what is noted
-of a new secret goes."
+  "The mark of NATIVE came or went: nothing it kept from before outlasts that. That is its records,
+what was typed and the program does not have, and where its caret was, which tells a length. What
+is composed in it goes in NOTE-SECRECY."
   ;; one that is new has nothing to forget
   (when (view native :seen)
     (setf (view native :history) nil
+          (view native :typed) nil (view native :path) nil (view native :chosen) nil
+          (view native :anchor) 0 (view native :caret) 0 (view native :lean) nil
+          (view native :kept-x) nil (view native :scroll) nil
+          ;; a text that comes in the same commit is no edit of the one before
+          (view native :seen) (real-text backend native)
           (stage-texts-gone-p (backend-stage backend)) t)
-    (cond ((native-secrecy native) (report-field backend native))
-          (t
-           ;; a text that comes in the same commit is no edit of the secret one
-           (setf (view native :seen) nil)
-           (hold-ends backend native (or (view native :anchor) 0) (or (view native :caret) 0))))))
+    (report-field backend native)))
 
 ;;; ---- in view ----
 

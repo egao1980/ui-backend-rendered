@@ -35,12 +35,14 @@ for a gesture and NIL for a key."))
 
 (defun send (backend native event &rest payload)
   "The one way an event leaves. True when the run took it."
-  (let* ((run (backend-run backend)) (path (key-path run native)))
+  (let* ((run (backend-run backend)) (path (key-path run native)) (text (prop native :text)))
     (take-value backend native event payload)
-    (when (apply #'ui:ui-dispatch run (native-handle native) event payload)
-      ;; what a commit or a timer causes is no answer to an input
-      (when (boundp '*taken*) (push (list* path event payload) *taken*))
-      t)))
+    (cond ((apply #'ui:ui-dispatch run (native-handle native) event payload)
+           ;; what a commit or a timer causes is no answer to an input
+           (when (boundp '*taken*) (push (list* path event payload) *taken*))
+           t)
+          ;; nobody heard it: what was typed is the field's own, and no :TEXT of the program's
+          ((eq event :search) (set-prop native :text text) nil))))
 
 (defun props-of (backend native)
   (widget-props (backend-run backend) native))

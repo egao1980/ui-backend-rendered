@@ -121,8 +121,8 @@ of a field in it: who types it may be typing a secret."
                       ((eq (prop (hit-native hit) :direction) :vertical) :resize-vertical)
                       (t :resize-horizontal))))
     (unless (eq shape (stage-cursor stage))
-      (setf (stage-cursor stage) shape)
-      (host-set-cursor (rendered-backend-host backend) shape))))
+      (host-set-cursor (rendered-backend-host backend) shape)
+      (setf (stage-cursor stage) shape))))
 
 ;;; ---- one method for each event ----
 
@@ -268,7 +268,10 @@ node it is on when that or one above it is dragged."
 
 (defmethod handle-event ((name (eql :close)) backend &key)
   (let ((window (stage-window (backend-stage backend))))
-    (when window (send backend window :close))))
+    (when window
+      ;; the program may save what it has when it hears of the close
+      (end-composition backend)
+      (send backend window :close))))
 
 ;;; ---- the entrance ----
 
