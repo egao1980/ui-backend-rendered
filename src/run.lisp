@@ -189,7 +189,7 @@ bottom and left to right; NIL for none."
     (when composition
       (let ((native (composition-native composition)))
         (list* :key-path (path-of run native)
-               (if (secret-field-p backend native)
+               (if (native-secrecy native)
                    (list :text :redacted :start nil :length nil)
                    (list :text (copy-seq (composition-text composition))
                          :start (composition-start composition)

@@ -26,7 +26,7 @@
 (defun step-by-word (backend native way extend)
   (let* ((caret (nth-value 1 (text-ends backend native)))
          (places (places-of backend native)) (text (real-text backend native))
-         (secret (secret-field-p backend native))
+         (secret (native-secrecy native))
          (direction (row-direction places (row-at places caret :after)))
          (index (if (eq (eq way :right) (eq direction :ltr))
                     (next-word text caret secret)
@@ -130,7 +130,7 @@ three values."
 (define-action (:select-word) (backend native hit)
   (flet ((word-under (x y)
            (word-at (real-text backend native) (nth-value 2 (caret-under backend native x y))
-                    (secret-field-p backend native))))
+                    (native-secrecy native))))
     (destructuring-bind (start . end) (word-under (hit-x hit) (hit-y hit))
       (put-caret backend native end :before :anchor start)
       ;; whole words from here on, the first one always among them
@@ -154,7 +154,7 @@ three values."
 
 (define-action (:copy :cut) (backend native hit)
   (multiple-value-bind (anchor caret) (text-ends backend native)
-    (unless (or (= anchor caret) (secret-field-p backend native))
+    (unless (or (= anchor caret) (native-secrecy native))
       (setf (host-clipboard-text (rendered-backend-host backend))
             (subseq (real-text backend native) (min anchor caret) (max anchor caret)))
       (when (eq action :cut)

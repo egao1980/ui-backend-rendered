@@ -102,7 +102,7 @@ clause are, and the caret."
   "What text the window is to take now, (TYPE MULTILINE), or NIL."
   (let* ((stage (backend-stage backend)) (native (stage-focus stage)))
     (when (and (stage-window-focused-p stage) (open-field-p backend native))
-      (list (cond ((secret-field-p backend native) :password)
+      (list (cond ((native-secrecy native) :password)
                   ((eq (native-kind native) :number-input) :number)
                   (t :text))
             (eq (native-kind native) :textarea)))))

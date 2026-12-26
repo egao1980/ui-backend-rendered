@@ -12,10 +12,6 @@
 (defun real-text (backend native)
   (field-value (native-kind native) (props-of backend native) (native-view native)))
 
-(defun secret-field-p (backend native)
-  "True for a field whose text is told to nobody but the program."
-  (secret-p (props-of backend native)))
-
 (defun open-field-p (backend native)
   "True when NATIVE is a field that takes text where it stands now."
   (and native
@@ -34,7 +30,7 @@
 (defun history-of (backend native)
   "The history of NATIVE, or NIL for a field that has none."
   (cond ((not (member (native-kind native) +typed-kinds+)) nil)
-        ((secret-field-p backend native) (setf (view native :history) nil))
+        ((native-secrecy native) (setf (view native :history) nil))
         ((view native :history))
         (t (setf (view native :history) (make-history)))))
 
@@ -121,7 +117,7 @@ agent's."
 (defun enter-edit (backend native what &key (inserted "") (kind what))
   "Take out what the edit WHAT does and put INSERTED there: one event and one record of KIND, none
 when the text stays the same."
-  (let ((text (real-text backend native)) (secret (secret-field-p backend native)))
+  (let ((text (real-text backend native)) (secret (native-secrecy native)))
     (multiple-value-bind (anchor caret) (text-ends backend native)
       (multiple-value-bind (start end) (edit-range text anchor caret what secret)
         (unless (and (= start end) (string= inserted ""))
@@ -154,7 +150,7 @@ for the answer of the :PROGRAM to an edit, which is a part of that. AUTHOR is :P
     (setf (view native :seen) text)
     (when (and seen (string/= text seen))
       (multiple-value-bind (anchor caret) (ends-in native (length seen))
-        (let* ((secret (secret-field-p backend native))
+        (let* ((secret (native-secrecy native))
                (answer-p (and (eq author :program)
                               (eq native (first (stage-answering stage)))))
                (new-anchor (follow-index seen text anchor secret))
@@ -191,7 +187,7 @@ is the whole of it when the next input comes."
 (defun field-state (backend native)
   "What the restoration record says of a field: its caret, selection and scroll in one entry, as an
 entry is replaced whole; nothing of a secret."
-  (unless (secret-field-p backend native)
+  (unless (native-secrecy native)
     (multiple-value-bind (anchor caret) (text-ends backend native)
       (append (list :caret caret)
               (when (/= anchor caret) (list :selection (list anchor caret)))
@@ -202,20 +198,36 @@ entry is replaced whole; nothing of a secret."
     (ui:ui-report-restoration run :display
                               (list (cons (key-path run native) (field-state backend native))))))
 
+(defun hold-ends (backend native anchor caret)
+  "The caret and the other end of the selection go to the gaps of the text next to these."
+  (let ((text (real-text backend native)))
+    (setf (view native :anchor) (held-gap text anchor nil)
+          (view native :caret) (held-gap text caret nil))))
+
 (defun restore-field (backend native state)
   "Put NATIVE's caret and selection where STATE has them, held to the text."
   (let ((caret (getf state :caret)))
-    (when (and caret (not (secret-field-p backend native)))
-      (let ((text (real-text backend native)))
-        (destructuring-bind (&optional (from caret) (to caret)) (getf state :selection)
-          (setf (view native :anchor) (held-gap text from nil)
-                (view native :caret) (held-gap text to nil)))))))
+    (when (and caret (not (native-secrecy native)))
+      (destructuring-bind (&optional (from caret) (to caret)) (getf state :selection)
+        (hold-ends backend native from to)))))
 
 (defun leave-field (backend native)
   "NATIVE loses the focus: its run of typing ends, and where its caret was is noted."
   (end-run native)
   (when (mounted-p backend native)
     (report-field backend native)))
+
+(defun forget-field (backend native)
+  "NATIVE became a secret or is none any more: no record has a text from before, and what is noted
+of a new secret goes."
+  ;; one that is new has nothing to forget
+  (when (view native :seen)
+    (setf (view native :history) nil)
+    (cond ((native-secrecy native) (report-field backend native))
+          (t
+           ;; a text that comes in the same commit is no edit of the secret one
+           (setf (view native :seen) nil)
+           (hold-ends backend native (or (view native :anchor) 0) (or (view native :caret) 0))))))
 
 ;;; ---- in view ----
 
