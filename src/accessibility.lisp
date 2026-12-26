@@ -26,11 +26,3 @@ the last one it is the whole tree. The next change is told to the host once."
 RENDERED-INPUT has them, or (:REFUSED REASON)."
   (declare (ignore run request))
   (not-implemented 'rendered-accessibility-act))
-
-(defun rendered-text-lines (run key-path &optional (first 0) count)
-  "The lines of the text field at KEY-PATH as they show, COUNT of them from line FIRST, by default
-all: a plist of :START and :END, indices of its text without the line break, :RECTANGLE (X Y WIDTH
-HEIGHT) in the window, scrolled and not clipped, and :CLUSTERS, (START END X WIDTH DIRECTION) each
-in the order of the text. NIL when no text field shows there, and for a secret one."
-  (declare (ignore run key-path first count))
-  (not-implemented 'rendered-text-lines))

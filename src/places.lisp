@@ -19,7 +19,8 @@
   (cells nil)
   (offsets '())                         ; (INDEX . X), measured so far, of a row all :LTR
   (width nil)                           ; what the row takes of its line, on the grid
-  (origin 0))                           ; from the left of the measurer's box to the text
+  (origin 0)                            ; from the left of the measurer's box to the text
+  (placed '()))                         ; its PLACED-CLUSTERS, made for a client
 
 (defstruct (paragraph (:copier nil))
   source                                ; as the field has it
@@ -27,7 +28,8 @@
   direction
   (mixed-p nil)                         ; true when a character goes from right to left
   (rows #())
-  (gaps nil))                           ; the ends of its clusters
+  (gaps nil)                            ; the ends of its clusters
+  (pieces '()))                         ; its PIECEs, made for a client
 
 (defstruct (places (:copier nil))
   context look width
