@@ -9,6 +9,16 @@
 (defun part-rectangle (backend native part)
   (third (assoc part (native-parts backend native))))
 
+(defun bar-at (backend native hit)
+  "The rectangles of the track and the thumb of the bar under HIT, two values: what scrolls
+both ways has two bars, the last in front."
+  (let ((bar nil))
+    (loop for rows on (native-parts backend native)
+          for (part nil rectangle) = (first rows)
+          when (and (eq part :track) (holds-point-p rectangle (hit-x hit) (hit-y hit)))
+            do (setf bar rows))
+    (values (third (first bar)) (third (assoc :scroll-thumb bar)))))
+
 ;;; ---- grabs ----
 
 (defun grab-slider (backend native hit)
@@ -49,25 +59,24 @@
   (> (third rectangle) (fourth rectangle)))
 
 (defun grab-thumb (backend native hit)
-  (let* ((track (part-rectangle backend native :track))
-         (thumb (part-rectangle backend native :scroll-thumb))
-         (across (bar-across-p track)))
-    (flet ((start-of (rectangle) (if across (first rectangle) (second rectangle)))
-           (length-of (rectangle) (if across (third rectangle) (fourth rectangle))))
-      (let ((inside (- (if across (hit-x hit) (hit-y hit)) (start-of thumb)))
-            (context (backend-context backend)))
-        (grab-pointer
-         backend hit
-         (lambda (x y)
-           (let ((at (thumb-offset context (length-of track)
-                                   (if across
-                                       (first (native-extent native))
-                                       (second (native-extent native)))
-                                   (- (if across x y) inside (start-of track)))))
-             (destructuring-bind (from-x from-y) (offset native)
-               (if across
-                   (set-offset backend native at from-y)
-                   (set-offset backend native from-x at))))))))))
+  (multiple-value-bind (track thumb) (bar-at backend native hit)
+    (let ((across (bar-across-p track)))
+      (flet ((start-of (rectangle) (if across (first rectangle) (second rectangle)))
+             (length-of (rectangle) (if across (third rectangle) (fourth rectangle))))
+        (let ((inside (- (if across (hit-x hit) (hit-y hit)) (start-of thumb)))
+              (context (backend-context backend)))
+          (grab-pointer
+           backend hit
+           (lambda (x y)
+             (let ((at (thumb-offset context (length-of track)
+                                     (if across
+                                         (first (native-extent native))
+                                         (second (native-extent native)))
+                                     (- (if across x y) inside (start-of track)))))
+               (destructuring-bind (from-x from-y) (offset native)
+                 (if across
+                     (set-offset backend native at from-y)
+                     (set-offset backend native from-x at)))))))))))
 
 (define-action (:grab) (backend native hit)
   (cond ((eq (hit-part hit) :scroll-thumb) (grab-thumb backend native hit))
@@ -111,35 +120,31 @@
         (clamp (+ (view native :strip) (first *wheel*) (second *wheel*)) 0 (native-strip native))))
 
 (define-action (:page-track) (backend native hit)
-  (let* ((thumb (part-rectangle backend native :scroll-thumb))
-         (across (bar-across-p (part-rectangle backend native :track)))
-         (page (if across
-                   (max 0 (- (third (native-viewport native)) (scroll-line backend)))
-                   (scroll-page backend native)))
-         (step (if (if across (< (hit-x hit) (first thumb)) (< (hit-y hit) (second thumb)))
-                   (- page)
-                   page)))
-    (if across
-        (scroll-by backend native step 0)
-        (scroll-by backend native 0 step))))
+  (multiple-value-bind (track thumb) (bar-at backend native hit)
+    (let* ((across (bar-across-p track))
+           (page (if across
+                     (max 0 (- (third (native-viewport native)) (scroll-line backend)))
+                     (scroll-page backend native)))
+           (step (if (if across (< (hit-x hit) (first thumb)) (< (hit-y hit) (second thumb)))
+                     (- page)
+                     page)))
+      (if across
+          (scroll-by backend native step 0)
+          (scroll-by backend native 0 step)))))
 
 ;;; ---- drops ----
 
 (defun drop-place (backend target hit)
   "Where in TARGET the point is: a position and the key of the child it is about, or :ON and
 NIL for TARGET itself. The outer quarters of a child are before and after it."
-  (let* ((child (if (eq (hit-part hit) :row)
-                    (row-native target (hit-index hit))
-                    (loop for each = (hit-native hit) then (native-parent each)
-                          while each
-                          when (eq (native-parent each) target) return each)))
-         (rectangle (if (eq (hit-part hit) :row)
-                        (third (find-if (lambda (row)
-                                          (and (eq (first row) :row)
-                                               (eql (second row) (hit-index hit))))
-                                        (native-parts backend target)))
-                        (and child (native-rectangle child)))))
-    (if (and child rectangle)
+  (let* ((row (hit-row hit))
+         (child (cond ((eq row target) nil)
+                      ((and row (eq (hit-native hit) target)) row)
+                      (t (loop for each = (hit-native hit) then (native-parent each)
+                               while each
+                               when (eq (native-parent each) target) return each))))
+         (rectangle (and child (standing-rectangle backend child))))
+    (if rectangle
         (let* ((across (eq (prop target :direction) :horizontal))
                (at (if across
                        (- (hit-x hit) (first rectangle))
@@ -154,6 +159,6 @@ NIL for TARGET itself. The outer quarters of a child are before and after it."
 (define-action (:drop) (backend native hit)
   (let ((source (stage-dragging (backend-stage backend))))
     ;; UI-DISPATCH does not say what is dropped, so its rule against this cannot see it
-    (unless (eq source native)
+    (unless (or (eq source native) (eq source (hit-row hit)))
       (multiple-value-bind (position key) (drop-place backend native hit)
         (send backend native :drop (prop source :drag) position key)))))

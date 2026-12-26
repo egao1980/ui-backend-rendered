@@ -28,9 +28,9 @@
         (:tabs (list :tab (active-tab props)))
         (:table (if (view native :column)
                     (list :header (view native :column))
-                    (at :row (view native :row))))
-        ((:listbox :tree) (at :row (view native :row)))
-        (:alert (at :button (or (view native :button) 0)))
+                    (at :row (marked-row backend native :row))))
+        ((:listbox :tree) (at :row (marked-row backend native :row)))
+        (:alert (list :button (alert-button props (view native :button))))
         (:file-chooser (list (or (view native :button) :text) nil))
         (t t)))))
 
@@ -193,7 +193,7 @@ the open menu, the tooltip."
               ;; the scroll bar, over the items
               (when (scrolls-p menu) (add-float menu :over (native-list menu))))))
         (let ((native (stage-tooltip stage)))
-          (when (and native (native-rectangle native))
+          (when (and native (standing-rectangle backend native))
             (add-float native :tooltip (tooltip-rectangle backend native whole))))))
     (nreverse entries)))
 
@@ -207,7 +207,7 @@ the open menu, the tooltip."
   (let ((context (backend-context backend)))
     (multiple-value-bind (width height) (tooltip-size context (prop native :tooltip))
       (multiple-value-bind (x y)
-          (place-under (native-rectangle native) (list width height) window
+          (place-under (standing-rectangle backend native) (list width height) window
                        (metric context :gap-xs) context)
         (list x y width height)))))
 

@@ -55,17 +55,18 @@ the start of the next line."
                           (text-shift context look string (getf states :caret) width)))))))
 
 (defun caret-line (backend native)
-  "The start and the end of the line the caret is in, two values."
+  "The start and the end of the line the caret is in, two values. NIL when a text of lines
+has no place in the window: it has no lines then."
   (let ((string (text-of backend native)))
-    (if (eq (native-kind native) :textarea)
-        (let* ((context (backend-context backend)) (props (props-of backend native))
-               (look (part-look context :textarea props '() :control))
-               (room (text-room :textarea props '() (control-of backend native) context)))
-          (destructuring-bind (start end)
-              (rest (line-of context look string (third room)
-                             (nth-value 1 (text-ends backend native))))
-            (values start (line-end string start end))))
-        (values 0 (length string)))))
+    (cond ((not (eq (native-kind native) :textarea)) (values 0 (length string)))
+          ((native-rectangle native)
+           (let* ((context (backend-context backend)) (props (props-of backend native))
+                  (look (part-look context :textarea props '() :control))
+                  (room (text-room :textarea props '() (control-of backend native) context)))
+             (destructuring-bind (start end)
+                 (rest (line-of context look string (third room)
+                                (nth-value 1 (text-ends backend native))))
+               (values start (line-end string start end))))))))
 
 (defun word-around (string index)
   "The start and the end of the run of like characters round INDEX, two values."
@@ -95,7 +96,7 @@ the start of the next line."
 
 (define-action (:select-line) (backend native hit)
   (multiple-value-bind (start end) (caret-line backend native)
-    (put-caret native end :anchor start)))
+    (when start (put-caret native end :anchor start))))
 
 (define-action (:select-text) (backend native hit)
   (put-caret native (length (text-of backend native)) :anchor 0))
@@ -117,9 +118,10 @@ the start of the next line."
 
 (define-action (:caret-first :caret-last :extend-first :extend-last) (backend native hit)
   (multiple-value-bind (start end) (caret-line backend native)
-    (put-caret native (if (member action '(:caret-first :extend-first)) start end)
-               :anchor (when (member action '(:extend-first :extend-last))
-                         (values (text-ends backend native))))))
+    (when start
+      (put-caret native (if (member action '(:caret-first :extend-first)) start end)
+                 :anchor (when (member action '(:extend-first :extend-last))
+                           (values (text-ends backend native)))))))
 
 (define-action (:caret-up :caret-down) (backend native hit)
   (let ((caret (focus-caret backend)))

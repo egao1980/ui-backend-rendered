@@ -199,6 +199,21 @@ room and as high as that, but LEAST high."
       (values (+ left (snap context (/ (max 0 (- room-x wide)) 2)))
               (+ top (snap context (/ (max 0 (- room-y high)) 2)))))))
 
+(defun standing-rectangle (backend native)
+  "Where NATIVE is: its rectangle, that of a row as its widget draws it, or of the widget when
+the row is not in view. NIL when nothing shows."
+  (let ((widget (row-widget native)))
+    (if (or (eq widget native) (null (native-rectangle widget)))
+        (native-rectangle native)
+        (let* ((table (rows-of widget)) (at (position native (row-table-natives table)))
+               (index (and at (nth at (row-table-indices table)))))
+          (or (and index
+                   (third (find-if (lambda (part)
+                                     (and (member (first part) '(:row :option))
+                                          (eql (second part) index)))
+                                   (native-parts backend widget))))
+              (native-rectangle widget))))))
+
 (defun anchor-rectangle (backend native)
   "What a popover stands under: the sibling its :ANCHOR names, else its parent."
   (let* ((run (backend-run backend))
@@ -274,7 +289,7 @@ of a menu in a list beside its line. Items without room are scrolled."
          (size (cddr (and path (layout:layout-tree-rectangle (stage-tree stage) path))))
          (outer (ancestor menu '(:menu)))
          (asked-on (and (null outer) (stage-menu-anchor stage)))
-         (anchor (native-rectangle (or asked-on menu)))
+         (anchor (standing-rectangle backend (or asked-on menu)))
          (insets (menu-list-insets context)))
     (when (and size anchor)
       (let ((list (if (or outer asked-on)
@@ -391,7 +406,7 @@ what is in the viewport but solves nothing."
 (defun row-pitch (backend native)
   "How far a row of the collection NATIVE is below the one before: as its first mounted one."
   (let* ((context (backend-context backend))
-         (first (second (first (numbered-children native))))
+         (first (second (first (placed-children native))))
          (rectangle (and first (native-rectangle first))))
     (+ (if rectangle (fourth rectangle) (metric context :control))
        (gap-of (make-plan backend context) native))))
@@ -416,8 +431,10 @@ what is in the viewport but solves nothing."
                   for (index child) in rows
                   for rectangle = (native-rectangle child)
                   do (between next (- index next) top)
-                     (when rectangle
-                       (setf top (+ (second rectangle) (fourth rectangle) gap)))
+                     (setf top (if rectangle
+                                   (+ (second rectangle) (fourth rectangle) gap)
+                                   ;; a hidden one takes no room
+                                   (+ top (* (- index next) pitch))))
                      (setf next (1+ index))
                   finally (between next (- total next) top))))))
     (nreverse missing)))

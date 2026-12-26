@@ -54,8 +54,15 @@ for a gesture and NIL for a key."))
   ;; typing comes with the slice that edits; a drag has no effect before its drop
   nil)
 
+(defun release (stage)
+  "The pointer holds nothing any more: no press, no grab, no drag."
+  (setf (stage-pressed stage) nil
+        (stage-clicking-p stage) nil
+        (stage-grab stage) nil
+        (stage-dragging stage) nil))
+
 (define-action (:release) (backend native hit)
-  (setf (stage-grab (backend-stage backend)) nil))
+  (release (backend-stage backend)))
 
 ;;; ---- clicks ----
 
@@ -194,8 +201,9 @@ for a gesture and NIL for a key."))
               props)))
 
 (defun set-position (backend native percent)
-  "Move the divider of a split, by whole percents."
-  (let ((percent (clamp percent 0 100)))
+  "Move the divider of a split, by whole percents. Each pane keeps one: a split has no
+position without."
+  (let ((percent (clamp percent 1 (1- 100))))
     (unless (eql percent (prop native :position))
       (send backend native :change percent))))
 

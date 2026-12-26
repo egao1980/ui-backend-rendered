@@ -73,3 +73,10 @@ the same have the same picture."
   (loop for entry in (reverse (stage-entries (backend-stage backend)))
         for hit = (hit-entry backend entry x y modifiers)
         when hit return hit))
+
+(defun hit-row (hit)
+  "The native of the option or the tree item HIT is on, or NIL."
+  (let ((native (and hit (hit-native hit))))
+    (when (and native (member (native-kind native) '(:listbox :tree :combobox))
+               (member (hit-part hit) '(:row :toggle :option)))
+      (row-native native (hit-index hit)))))

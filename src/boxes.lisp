@@ -40,31 +40,37 @@
 
 ;;; ---- constraints ----
 
-(defun column-constraints (keys insets gap &key fill (natural '()))
+(defun column-constraints (keys insets gap &key fill (natural '()) cut)
   "KEYS from top to bottom inside INSETS, GAP apart. Those in NATURAL are as wide as they
-need, the others as wide as there is. With FILL the last ends at the bottom."
+need, the others as wide as there is. With FILL the last ends at the bottom. With CUT they
+may be higher than the room and reach beyond it, for a viewport to cut."
   (destructuring-bind (top right bottom left) insets
     (if (null keys)
         `((>= (layout:height :self) ,(+ top bottom))
           (>= (layout:width :self) ,(+ left right)))
-        `((= (layout:top ,(first keys)) ,top)
-          ,@(layout:column keys :gap gap)
-          (,(if fill '= '<=) (layout:bottom ,(first (last keys)))
-           (- (layout:height :self) ,bottom))
-          ,@(loop for key in keys
-                  collect `(= (layout:left ,key) ,left)
-                  collect `(,(if (member key natural :test #'equal) '<= '=)
-                            (layout:right ,key) (- (layout:width :self) ,right)))))))
+        (let ((end `(,(if fill '= '<=) (layout:bottom ,(first (last keys)))
+                     (- (layout:height :self) ,bottom))))
+          `((= (layout:top ,(first keys)) ,top)
+            ,@(layout:column keys :gap gap)
+            ;; a natural height is :STRONG and does not give way to this
+            ,(if cut `(:constraint cut ,end :strength :medium) end)
+            ,@(loop for key in keys
+                    collect `(= (layout:left ,key) ,left)
+                    collect `(,(if (member key natural :test #'equal) '<= '=)
+                              (layout:right ,key) (- (layout:width :self) ,right))))))))
 
 (defun row-constraints (keys insets gap &key (centred '()) (stretched '()))
   "KEYS from left to right inside INSETS, GAP apart, standing at the bottom; those in
-CENTRED in the middle, those in STRETCHED from top to bottom."
+CENTRED in the middle, those in STRETCHED from top to bottom. A row whose gaps alone are
+wider than the room reaches beyond it."
   (destructuring-bind (top right bottom left) insets
     (if (null keys)
         (column-constraints keys insets gap)
         `((= (layout:left ,(first keys)) ,left)
           ,@(layout:row keys :gap gap)
-          (<= (layout:right ,(first (last keys))) (- (layout:width :self) ,right))
+          (:constraint cut
+                       (<= (layout:right ,(first (last keys))) (- (layout:width :self) ,right))
+           :strength (:strong 4))
           ,@(loop for key in keys
                   for centre = (member key centred :test #'equal)
                   collect `(,(if (member key stretched :test #'equal) '= '>=)
@@ -221,7 +227,7 @@ of the window at least, or LEAST when that is more."
                              collect `(defmethod node-box ((kind (eql ,kind)) native plan path fill)
                                         (declare (ignore fill))
                                         (column-box native plan path))))))
-  (columns :card :fieldset :details :tabs :item-list :popover))
+  (columns :card :fieldset :details :tabs :item-list))
 
 (defun windowed-constraints (rows total gap natural)
   "ROWS, ((INDEX KEY)...), at their places among TOTAL rows GAP apart, each row that is not
@@ -248,7 +254,7 @@ there as high as the first of ROWS."
 
 (defun windowed-box (native plan path)
   "A collection as high as all its rows, with those that are mounted at their indices."
-  (multiple-value-bind (rows total) (numbered-children native)
+  (multiple-value-bind (rows total) (placed-children native)
     (let ((gap (gap-of plan native)) (children (mapcar #'second rows)))
       (if rows
           (layout:box (first (last path))
@@ -324,7 +330,8 @@ there as high as the first of ROWS."
                 (remove-if (lambda (child) (getf (native-given child) :label-width)) children))))
 
 (defun viewport-box (native plan path children direction &key (insets (even-insets 0)))
-  "A box with no key of its own that scrolls CHILDREN of NATIVE. PATH is the path it gets."
+  "A box with no key of its own that scrolls CHILDREN of NATIVE. PATH is the path it gets.
+What scrolls only sideways cuts what is too high: that must not be without a layout."
   (setf (native-viewport-path native) path)
   (layout:box nil
               :scroll direction
@@ -332,7 +339,8 @@ there as high as the first of ROWS."
               :constraints (column-constraints
                             (loop for child in children collect (node-key plan child))
                             insets (gap-of plan native)
-                            :natural (natural-keys plan children))))
+                            :natural (natural-keys plan children)
+                            :cut (eq direction :horizontal))))
 
 (defun unnamed (index)
   "The name ui-layout gives a box with no key among its siblings."
@@ -361,6 +369,10 @@ there as high as the first of ROWS."
                               (list :max-height (max least (/ (plan-room plan) 2)))))))))
 
 (defmethod node-box ((kind (eql :dialog)) native plan path fill)
+  (declare (ignore fill))
+  (framed-viewport native plan path :vertical nil))
+
+(defmethod node-box ((kind (eql :popover)) native plan path fill)
   (declare (ignore fill))
   (framed-viewport native plan path :vertical nil))
 

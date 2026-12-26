@@ -6,13 +6,15 @@
 ;;; ---- menus ----
 
 (defun set-open-menu (backend menu &optional anchor)
-  "Show the list of MENU, NIL for none, and those of the menus it is in."
-  (let ((stage (backend-stage backend)))
-    (when (and menu (not (member menu (open-menus stage))))
-      (setf (view menu :scroll) nil))
+  "MENU, or NIL, is the innermost open one. ANCHOR is the node a context menu was opened on;
+it stays while a menu of the same tree is open."
+  (let* ((stage (backend-stage backend)) (open (open-menus stage)))
+    (when (and menu (not (member menu open))) (setf (view menu :scroll) nil))
     (setf (stage-open-menu stage) menu
-          (stage-menu-anchor stage) (or anchor (and menu (ancestor menu '(:menu))
-                                                    (stage-menu-anchor stage)))
+          (stage-menu-anchor stage)
+          (or anchor
+              (and open (eq (first open) (first (open-menus stage)))
+                   (stage-menu-anchor stage)))
           (stage-stale-p stage) t)))
 
 (defun close-menus (backend)
@@ -61,7 +63,9 @@
   (send backend native action))
 
 (define-action (:dismiss) (backend native hit)
-  (let ((index (if hit (hit-index hit) (or (view native :button) 0))))
+  (let ((index (if hit
+                   (hit-index hit)
+                   (alert-button (props-of backend native) (view native :button)))))
     (if (prop native :buttons)
         (send backend native :button (car (nth index (prop native :buttons))))
         (send backend native :close))))
@@ -77,8 +81,9 @@
   (let ((step (if (eq action :button-next) 1 -1)))
     (setf (view native :button)
           (if (eq (native-kind native) :alert)
-              (mod (+ (or (view native :button) 0) step)
-                   (length (alert-buttons (props-of backend native))))
+              (let ((props (props-of backend native)))
+                (mod (+ (alert-button props (view native :button)) step)
+                     (length (alert-buttons props))))
               ;; the path, then the buttons
               (let ((places '(nil :cancel :choose)))
                 (nth (mod (+ (position (view native :button) places) step) (length places))

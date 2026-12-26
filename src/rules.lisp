@@ -11,19 +11,24 @@
 ;;;   (:shortcut H CHORD) (:subscribed CHORD) (:focus H)
 ;;;   (:scrollable H) a viewport whose content does not fit
 ;;;   (:wide-strip H) tabs that do not fit beside each other
-;;;   (:resizable H) a split that takes a :CHANGE
+;;;   (:resizable H) a split that takes a :CHANGE or has a position of its own
 ;;;   (:read-only H) a field with :READ-ONLY
 ;;;   (:cursor-off H) the row or option the keys are on in H is disabled or not mounted
 ;;;   (:context-menu H M) (:draggable H) (:drop-target H)
-;;;   (:captured H PART) the pointer is held by a drag of PART
+;;;   (:captured H PART) the pointer is held by a drag of PART; PART is :DRAG when H, or a
+;;;     row of H, is dragged to be dropped
 ;;; Facts of the event being judged:
 ;;;   (:key CHORD), with (:plain 1) when the key alone would type
 ;;;   (:pointer GESTURE PART H) H is the deepest node under the pointer, PART one of
 ;;;     its WIDGET-PARTS or :SELF; GESTURE is :press :click :double :triple :context
 ;;;     :drag :drop :move or :wheel
 ;;;   (:pointed-off H) the row or option under the pointer is disabled or not mounted
+;;;   (:row H R) R is the option or tree item under the pointer, for a key that of the cursor
+;;;   (:row-has R WHAT) R is enabled and has WHAT itself: :CONTEXT-MENU :DRAG or :ON-DROP.
+;;;     Rows are no nodes here: a long list would make each event dear
 ;;; Answers: (:top H) (:modal 1) (:focus-order N H) (:hidden H) (:off H)
 ;;;   (:refused ACTION H) H does not take ACTION now, and (:row-off H) because of its row
+;;;   (:let-go H) H cannot take the drag that holds the pointer any more
 ;;;   (:intent RANK ACTION H), the lowest rank is performed; (:cursor-shape SHAPE)
 
 (defparameter +focus-kinds+
@@ -264,7 +269,13 @@
     (logic:rule (:row-off ?h) :- (:cursor-off ?h) (:key ?c))
     (logic:rule (:row-off ?h) :- (:pointed-off ?h))
     (logic:rule (:refused ?a ?h) :- (:read-only ?h) (:change-action ?a))
-    (logic:rule (:refused ?a ?h) :- (:row-off ?h) (:row-action ?a)))
+    (logic:rule (:refused ?a ?h) :- (:row-off ?h) (:row-action ?a))
+    (logic:rule (:let-go ?h) :- (:captured ?h ?p) (not (:reachable ?h)))
+    (logic:rule (:let-go ?h) :- (:captured ?h ?p) (:hidden ?h))
+    (logic:rule (:let-go ?h) :- (:captured ?h ?p) (:off ?h) (/= ?p :scroll-thumb))
+    (logic:rule (:let-go ?h)
+                :- (:captured ?h ?p) (:node ?h ?k) (:pointer-binding ?k :press ?p :grab)
+                (:refused :grab ?h)))
   "What the facts say about the tree.")
 
 (defparameter +intents+
@@ -280,6 +291,20 @@
     ;; a press outside: it dismisses and does nothing else
     (logic:rule (:intent 15 :close-menu ?t)
                 :- (:pointer :press ?p ?h) (:top ?t) (:node ?t :menu) (not (:inside ?t ?h)))
+    (logic:rule (:intent 15 :close-menu ?t)
+                :- (:pointer :context ?p ?h) (:top ?t) (:node ?t :menu) (not (:inside ?t ?h)))
+    ;; the title of the open menu of a bar
+    (logic:rule (:intent 14 :close-menu ?m)
+                :- (:pointer :press :self ?m) (:in-bar ?m) (:open ?m))
+    ;; a row has it before the widget it is in
+    (logic:rule (:intent 19 :drag ?r)
+                :- (:pointer :drag ?p ?h) (:live ?h) (:row ?h ?r) (:row-has ?r :drag))
+    (logic:rule (:intent 19 :drop ?r)
+                :- (:pointer :drop ?p ?h) (:live ?h) (:row ?h ?r) (:row-has ?r :on-drop))
+    (logic:rule (:intent 21 :context-menu ?r)
+                :- (:pointer :context ?p ?h) (:live ?h) (:row ?h ?r) (:row-has ?r :context-menu))
+    (logic:rule (:intent 21 :context-menu ?r)
+                :- (:key "Shift+F10") (:focus ?h) (:row ?h ?r) (:row-has ?r :context-menu))
     (logic:rule (:intent 15 :close-list ?f)
                 :- (:pointer :press ?p ?h) (:list-open ?f) (/= ?h ?f))
     (logic:rule (:intent 15 :close ?f)

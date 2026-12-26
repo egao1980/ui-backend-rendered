@@ -660,6 +660,486 @@ ANSWER the program mounts what is asked for."
     (click run '("main" "bar" "file"))
     (ok (member shown (texts (picture run)) :test #'string=))))
 
+;;; ---- the second review ----
+
+(defun many-buttons (count)
+  (loop for i below count
+        collect (ui:button (format nil "B~D" i) :key (format nil "b~D" i) :on-click :c)))
+
+(deftest-parametrize what-is-too-large-is-cut-and-the-window-stands
+    ((title node)
+     ("a column" (ui:scroll (list (ui:stack (many-buttons 40) :key "st"))
+                            :direction :horizontal :key "s"))
+     ("rows" (ui:scroll (list (ui:collection (many-buttons 3) :total 40 :key "st"))
+                        :direction :horizontal :key "s"))
+     ("a row" (ui:stack (many-buttons 40) :direction :horizontal :key "s")))
+  (testing title
+    (let ((run (start (window-of (ui:text "Beside" :key "t") node))))
+      (ok (shows-p run "Beside"))
+      (ok (inside-window-p (core:rendered-rectangle run (of '("t")))))
+      (ok (core:rendered-rectangle run (of '("s"))))
+      (unless (equal title "a row")
+        (ok (shows-p run "B0"))
+        (ok (inside-window-p (core:rendered-rectangle run (of '("s")))))
+        (ok (= 28 (fourth (core:rendered-rectangle run (of '("s" "st" "b0"))))))))))
+
+;;; ---- what holds the pointer ----
+
+(defun split-model ()
+  "A run of a split whose position the model holds under :POSITION."
+  (start (program (lambda (model)
+                    (ui:window (list (ui:split (list (ui:text "A" :key "a") (ui:text "B" :key "b"))
+                                               :position (getf model :position)
+                                               :on-change '(:set :position)
+                                               :key "s"))
+                               :key "main" :title "T"))
+                  :init '(:position 98) :update #'set-update)))
+
+(deftest a-split-ends-before-its-edge
+  (let ((run (split-model)) (path (of '("s"))))
+    (press run "Tab")
+    (ok (equal (press run "ArrowRight" "ArrowRight" "ArrowRight") `((,path :change 99))))
+    (multiple-value-bind (x y) (centre run path :divider)
+      (input run :pointer-down :x x :y y :button :left)
+      (ok (equal (input run :pointer-move :x 0 :y y) `((,path :change 1))))
+      (ok (equal (input run :pointer-move :x 399 :y y) `((,path :change 99)))))))
+
+(deftest-parametrize what-is-held-lets-go-when-it-is-refused
+    ((title make change)
+     ("a disabled slider"
+      (lambda (model) (ui:slider "v" :min 0 :max 10 :value 3 :on-change :c :key "x"
+                                     :enabled (not (getf model :off))))
+      '(:off t))
+     ("a read-only slider"
+      (lambda (model) (ui:slider "v" :min 0 :max 10 :value 3 :on-change :c :key "x"
+                                     :read-only (getf model :off)))
+      '(:off t))
+     ("a slider in what is disabled"
+      (lambda (model) (ui:stack (list (ui:slider "v" :min 0 :max 10 :value 3 :on-change :c :key "y"))
+                                :key "x" :enabled (not (getf model :off))))
+      '(:off t))
+     ("a hidden slider"
+      (lambda (model) (ui:slider "v" :min 0 :max 10 :value 3 :on-change :c :key "x"
+                                     :visible (not (getf model :off))))
+      '(:off t)))
+  (testing title
+    (let* ((run (start-model make '())) (path (of '("x")))
+           (path (if (core:rendered-rectangle run path :thumb) path (of '("x" "y"))))
+           (before (core:rendered-rectangle run path :thumb)))
+      (multiple-value-bind (x y) (centre run path :thumb)
+        (input run :pointer-down :x x :y y :button :left)
+        (progn (ok (input run :pointer-move :x 250 :y y))
+          (set-model run (first change) (second change)))
+        (ok (null (input run :pointer-move :x 370 :y y)))
+        (ok (null (input run :pointer-up :x 370 :y y :button :left)))
+        (set-model run (first change) nil)
+        (ok (equal (core:rendered-rectangle run path :thumb) before))
+        ;; it is not held any more, and can be again
+        (ok (null (input run :pointer-move :x 300 :y y)))
+        (input run :pointer-down :x x :y y :button :left)
+        (ok (input run :pointer-move :x 370 :y y))))))
+
+(defun start-drag (run from to &optional (part :self) index)
+  "Press on FROM and move to TO."
+  (multiple-value-bind (x y) (centre run from part index)
+    (input run :pointer-down :x x :y y :button :left))
+  (multiple-value-bind (x y) (centre run to)
+    (input run :pointer-move :x x :y y)))
+
+(defun release-at (run key-path &optional (part :self) index)
+  (multiple-value-bind (x y) (centre run key-path part index)
+    (input run :pointer-up :x x :y y :button :left)))
+
+(deftest escape-cancels-a-drag
+  (let ((run (start (window-of (ui:button "From" :drag :it :on-click :c :key "from")
+                               (ui:card (list (ui:text "To" :key "t")) :on-drop :got :key "to"))))
+        (from (of '("from"))) (to (of '("to"))))
+    (start-drag run from to)
+    (ok (release-at run to))
+    (start-drag run from to)
+    (ok (equal (getf (core:rendered-explain run '(:key :chord "Escape")) :intent)
+               `(10 :release ,from)))
+    (press run "Escape")
+    (ok (null (release-at run to)))
+    (testing "and a source that is disabled is let go"
+      (let ((run (start (program (lambda (model)
+                                   (ui:window (list (ui:button "From" :drag :it :key "from"
+                                                                      :enabled (not (getf model :off)))
+                                                    (ui:card (list (ui:text "To" :key "t")) :on-drop :got :key "to"))
+                                              :key "main" :title "T"))
+                                 :init '() :update #'set-update))))
+        (start-drag run from to)
+        (set-model run :off t)
+        (ok (null (release-at run to)))))))
+
+(deftest each-bar-of-a-scroll-moves-its-own-way
+  (flet ((run ()
+           (start (window-of (ui:scroll (list (ui:stack (many-buttons 40) :key "col")
+                                              (ui:text (make-string 90 :initial-element #\a) :key "wide")
+                                              (ui:button (make-string 90 :initial-element #\b) :key "long"))
+                                        :direction :both :key "s")))))
+    (let ((run (run)) (path (of '("s"))))
+      (input run :pointer-down :x 60 :y 277 :button :left)
+      (input run :pointer-move :x 120 :y 277)
+      (destructuring-bind (x y) (core:rendered-scroll run path)
+        (ok (plusp x)) (ok (eql y 0)))
+      (input run :pointer-up :x 120 :y 277 :button :left))
+    (let ((run (run)) (path (of '("s"))))
+      (click-at run 360 277)
+      (destructuring-bind (x y) (core:rendered-scroll run path)
+        (ok (plusp x)) (ok (eql y 0)))
+      (click-at run 377 200)
+      (ok (plusp (second (core:rendered-scroll run path)))))))
+
+;;; ---- menus ----
+
+(defun context-program (&rest nodes)
+  "NODES in a window with the menu \"cm\": an item and a menu with one more."
+  (apply #'window-of
+         (append nodes
+                 (list (ui:menu "C" (list (ui:menu-item "Ctx" :key "m" :on-click :ctx)
+                                          (ui:menu "Sub" (list (ui:menu-item "Deep" :key "d" :on-click :deep))
+                                                   :key "sub"))
+                                :key "cm" :on-open :opened)))))
+
+(deftest escape-in-a-submenu-leaves-the-context-menu
+  (let ((run (start (context-program (ui:button "Go" :key "go" :context-menu "cm")))))
+    (click run (of '("go")) :button :right)
+    (press run "ArrowDown" "ArrowRight")
+    (ok (shows-p run "Deep"))
+    (press run "Escape")
+    (ok (not (shows-p run "Deep")))
+    (ok (shows-p run "Ctx"))
+    (ok (equal (core:rendered-surface run) (of '("cm"))))
+    (press run "Escape")
+    (ok (not (shows-p run "Ctx")))
+    (ok (equal (core:rendered-focus run) (of '("go"))))))
+
+(deftest a-context-menu-goes-with-its-node
+  (let ((run (start (program (lambda (model)
+                               (ui:window (append (unless (getf model :gone)
+                                                    (list (ui:button "Go" :key "go" :context-menu "cm")))
+                                                  (list (ui:button "Stay" :key "stay" :on-click :stay)
+                                                        (ui:menu "C" (list (ui:menu-item "Ctx" :key "m" :on-click :ctx))
+                                                                 :key "cm")))
+                                          :key "main" :title "T"))
+                             :init '() :update #'set-update))))
+    (click run (of '("go")) :button :right)
+    (ok (shows-p run "Ctx"))
+    (set-model run :gone t)
+    (ok (not (shows-p run "Ctx")))
+    (ok (equal (core:rendered-surface run) '("main")))))
+
+(defun with-a-bar ()
+  (window-of (ui:menu-bar (list (ui:menu "File" (list (ui:menu-item "New" :key "n" :on-click :new)) :key "f")
+                                (ui:menu "Edit" (list (ui:menu-item "Cut" :key "c" :on-click :cut)) :key "e"))
+                          :key "bar")
+             (ui:button "Go" :key "go" :on-click :go :context-menu "cm")
+             (ui:menu "C" (list (ui:menu-item "Ctx" :key "m" :on-click :ctx)) :key "cm")))
+
+(deftest a-press-on-the-title-closes-the-open-menu
+  (let ((run (start (with-a-bar))) (file (of '("bar" "f"))))
+    (click run file)
+    (ok (shows-p run "New"))
+    (ok (null (click run file)))
+    (ok (not (shows-p run "New")))
+    (ok (equal (core:rendered-surface run) '("main")))
+    (click run file)
+    (ok (shows-p run "New"))
+    (multiple-value-bind (x y) (centre run (of '("bar" "e")))
+      (input run :pointer-down :x x :y y :button :left))
+    (ok (shows-p run "Cut"))))
+
+(deftest-parametrize a-press-outside-closes-a-menu-and-does-nothing-else
+    ((button) (:left) (:right))
+  (let ((run (start (with-a-bar))))
+    (click run (of '("bar" "f")))
+    (multiple-value-bind (x y) (values 390 250)
+      (ok (null (click-at run x y :button button))))
+    (ok (not (shows-p run "New")))
+    (click run (of '("bar" "e")))
+    (destructuring-bind (x y width height) (core:rendered-rectangle run (of '("go")))
+      (declare (ignore width))
+      ;; the button beside the list
+      (ok (null (click-at run (1+ x) (+ y height -1) :button button))))
+    (ok (not (shows-p run "Cut")))
+    (ok (not (shows-p run "Ctx")))))
+
+;;; ---- a popover without room ----
+
+(defun long-popover (&rest options)
+  (window-of (ui:button "Open" :key "b")
+             (apply #'ui:popover (many-buttons 40) :key "p" options)))
+
+(deftest-parametrize a-long-popover-scrolls
+    ((options) ('(:anchor "b")) ('()))
+  (let* ((run (start (apply #'long-popover options))) (path (of '("p")))
+         (last (of '("p" "b39"))))
+    (ok (inside-window-p (core:rendered-rectangle run path)))
+    (ok (core:rendered-rectangle run path :scroll-thumb))
+    (ok (not (shows-p run "B39")))
+    (input run :wheel :x 40 :y 200 :dy 100000)
+    (ok (shows-p run "B39"))
+    (ok (inside-window-p (core:rendered-rectangle run last)))
+    (ok (equal (click run last) `((,last :click))))
+    (press run "Tab")
+    (press run "Tab")
+    (let ((focus (core:rendered-focus run)))
+      (ok (inside-window-p (core:rendered-rectangle run focus))))
+    (loop repeat 45 until (equal (core:rendered-focus run) last) do (press run "Tab"))
+    (ok (inside-window-p (core:rendered-visible-rectangle run last)))
+    (ok (= 28 (fourth (core:rendered-visible-rectangle run last))))))
+
+(deftest a-popover-that-fits-has-no-bar
+  (let ((run (start (window-of (ui:button "Open" :key "b")
+                               (ui:popover (many-buttons 2) :key "p" :anchor "b")))))
+    (ok (null (core:rendered-rectangle run (of '("p")) :track)))
+    (ok (shows-p run "B1"))))
+
+;;; ---- fewer buttons, no room, a position of its own ----
+
+(deftest home-in-a-textarea-without-room
+  (let ((run (start-on (make-backend :width 10 :height 10)
+                       (window-of (ui:textarea "t" :value (format nil "one~%two") :key "x")))))
+    (ok (null (core:rendered-rectangle run (of '("x")))))
+    (press run "Tab")
+    (ok (equal (core:rendered-focus run) (of '("x"))))
+    (dolist (chord '("Home" "End" "Shift+Home" "Shift+End" "ArrowUp" "ArrowDown" "ArrowLeft"))
+      (ok (null (press run chord)) chord))))
+
+(deftest an-alert-with-fewer-buttons-still-answers
+  (let ((run (start-model (lambda (model)
+                            (ui:alert "Sure?" :key "x"
+                                              :buttons (if (getf model :few)
+                                                           '(("One" . :one))
+                                                           '(("One" . :one) ("Two" . :two) ("Three" . :three)))))
+                          '())))
+    (press run "ArrowRight" "ArrowRight")
+    (set-model run :few t)
+    (ok (equal (press run "Enter") `((,(of '("x")) :button "One"))))))
+
+(deftest a-split-with-a-position-of-its-own
+  (let ((run (start (window-of (ui:split (list (ui:text "A" :key "a") (ui:text "B" :key "b"))
+                                         :initial-position 40 :key "s"))))
+        (path (of '("s"))))
+    (ok (member path (core:rendered-focus-order run) :test #'equal))
+    (multiple-value-bind (x y) (centre run path :divider)
+      (input run :pointer-move :x x :y y)
+      (ok (eq :resize-horizontal (core:rendered-cursor run)))
+      (let ((before (core:rendered-rectangle run path :divider)))
+        (press run "Tab" "ArrowRight")
+        (ok (< (first before) (first (core:rendered-rectangle run path :divider))))))))
+
+;;; ---- rows ----
+
+(defun rows-model (make-rows)
+  "A program of a list of the rows the function MAKE-ROWS makes of the model."
+  (start (program (lambda (model)
+                    (ui:window (list (funcall make-rows model)) :key "main" :title "T"))
+                  :init '() :update #'set-update)))
+
+(defun options-of (&rest keys)
+  (loop for key in keys collect (ui:option (string-upcase key) :key key)))
+
+(deftest the-cursor-stays-with-its-row
+  (testing "a row above"
+    (let ((run (rows-model (lambda (model)
+                             (ui:listbox (apply #'options-of (getf model :rows '("r1" "r2" "r3")))
+                                         :on-select :s :on-activate :go :key "x"))))
+          (path (of '("x"))))
+      (click run path :part :row :index 1)
+      (set-model run :rows '("r0" "r1" "r2" "r3"))
+      (ok (equal (press run "Enter") `((,path :activate "r2"))))
+      (testing "and the nearest when it is gone"
+        (set-model run :rows '("r0" "r1" "r3"))
+        (ok (equal (press run "Enter") `((,path :activate "r3"))))
+        (set-model run :rows '("r0" "r1"))
+        (ok (equal (press run "Enter") `((,path :activate "r1")))))
+      (testing "no rows for a while"
+        (set-model run :rows '())
+        (ok (null (press run "Enter")))
+        (set-model run :rows '("r0" "r9" "r1"))
+        (ok (equal (press run "Enter") `((,path :activate "r1")))))))
+  (testing "the start of a selection"
+    (let ((run (rows-model (lambda (model)
+                             (ui:listbox (apply #'options-of (getf model :rows '("r1" "r2" "r3")))
+                                         :selection-mode :multiple :on-select :s :key "x"))))
+          (path (of '("x"))))
+      (click run path :part :row :index 1)
+      (set-model run :rows '("r0" "r1" "r2" "r3"))
+      (ok (equal (press run "Shift+ArrowDown") `((,path :select ("r2" "r3")))))))
+  (testing "items of a tree"
+    (let ((run (start (window-of (ui:tree (list (ui:tree-item "A" (list (ui:tree-item "A1" '() :key "a1")
+                                                                        (ui:tree-item "A2" '() :key "a2"))
+                                                              :key "a" :initial-expanded t)
+                                                (ui:tree-item "B" '() :key "b")
+                                                (ui:tree-item "C" '() :key "c")
+                                                (ui:tree-item "D" '() :key "d"))
+                                          :on-activate :go :key "x"))))
+          (path (of '("x"))))
+      (click run path :part :row :index 3)
+      (click run path :part :toggle :index 0)
+      (ok (equal (press run "Enter") `((,path :activate ("b")))))
+      (click run path :part :toggle :index 0)
+      (ok (equal (press run "Enter") `((,path :activate ("b")))))
+      (click run path :part :row :index 2)
+      (click run path :part :toggle :index 0)
+      (ok (equal (press run "Enter") `((,path :activate ("c")))) "the nearest number"))))
+
+(deftest-parametrize a-lazy-item-opens-without-a-handler
+    ((title open)
+     ("a key" (lambda (run) (press run "Tab") (press run "ArrowRight")))
+     ("a click" (lambda (run) (click run (of '("x")) :part :toggle :index 0))))
+  (testing title
+    (let ((run (start (window-of (ui:tree (list (ui:tree-item "A" '() :key "a" :total 40 :on-range :rg)
+                                                (ui:tree-item "L" '() :key "l" :on-range :rg :total 0))
+                                          :key "x")))))
+      (ok (null (core:rendered-rectangle run (of '("x")) :toggle 1)) "nothing to open")
+      (destructuring-bind (&optional range &rest more) (funcall open run)
+        (ok (equal (subseq range 0 3) `(,(of '("x" "a")) :range 0)))
+        (ok (null more)))
+      (ok (shows-p run "…")))))
+
+(deftest-parametrize a-hidden-row-is-not-missing
+    ((title node)
+     ("with a total" (ui:listbox (list (ui:option "A" :key "a") (ui:option "B" :key "b" :visible nil)
+                                       (ui:option "C" :key "c"))
+                                 :total 3 :on-range :rg :on-activate :go :key "x"))
+     ("without" (ui:listbox (list (ui:option "A" :key "a") (ui:option "B" :key "b" :visible nil)
+                                  (ui:option "C" :key "c"))
+                            :on-range :rg :on-activate :go :key "x"))
+     ("a collection" (ui:collection (list (ui:text "A" :key "a") (ui:text "B" :key "b" :visible nil)
+                                          (ui:text "C" :key "c"))
+                                    :total 3 :on-range :rg :key "x")))
+  (testing title
+    (let* ((program (window-of node)) (run (start program)) (path (of '("x"))))
+      (ok (not (shows-p run "…")))
+      (ok (not (shows-p run "B")))
+      (ok (shows-p run "C"))
+      (advance run 2)
+      (ok (null (program-log program)))
+      (if (equal title "a collection")
+          (destructuring-bind (x y width height) (core:rendered-rectangle run (of '("x" "a")))
+            (declare (ignore x width))
+            (ok (< (- (second (core:rendered-rectangle run (of '("x" "c")))) (+ y height)) height)
+                "no room between them"))
+          (progn (press run "Tab")
+            (ok (equal (press run "ArrowDown" "Enter") `((,path :activate "c")))))))))
+
+(deftest-parametrize a-list-asks-once-it-is-enabled
+    ((title make)
+     ("the list" (lambda (model)
+                   (ui:listbox (many-rows 3) :total 200 :on-range :rg1 :enabled (getf model :on) :key "x")))
+     ("what it is in" (lambda (model)
+                        (ui:stack (list (ui:listbox (many-rows 3) :total 200 :on-range :rg1 :key "x"))
+                                  :enabled (getf model :on) :key "st"))))
+  (testing title
+    (let* ((log '())
+           (run (start (program (lambda (model)
+                                  (ui:window (list (funcall make model)) :key "main" :title "T"))
+                                :init '()
+                                :update (lambda (model message)
+                                          (push message log)
+                                          (set-update model message))))))
+      (flet ((asked () (count :rg1 log :key (lambda (message) (if (consp message) (first message) message)))))
+        (advance run 1)
+        (input run :pointer-move :x 60 :y 60)
+        (advance run 1)
+        (ok (= 0 (asked)))
+        (set-model run :on t)
+        (advance run 5)
+        (ok (= 1 (asked)))))))
+
+(defun rows-with-props ()
+  "A list and a tree whose rows have what every node may have."
+  (context-program
+   (ui:listbox (list (ui:option "Plain" :key "r0")
+                     (ui:option "Own" :key "r1" :context-menu "own" :tooltip "Row tip"
+                                      :drag :row :on-drop :on-row)
+                     (ui:option "Off" :key "r2" :enabled nil :drag :off :context-menu "own"))
+               :key "x" :on-select :s :context-menu "cm" :tooltip "List tip" :on-drop :on-list)
+   (ui:tree (list (ui:tree-item "A" (list (ui:tree-item "A1" '() :key "a1" :context-menu "own" :on-drop :on-item))
+                                :key "a" :initial-expanded t))
+            :key "t")
+   (ui:button "From" :key "from" :drag :it)
+   (ui:card (list (ui:text "To" :key "text")) :key "to" :on-drop :got)
+   (ui:menu "O" (list (ui:menu-item "Mine" :key "m" :on-click :mine)) :key "own" :on-open :opened)))
+
+(deftest a-row-has-its-own-menu
+  (let ((run (start (rows-with-props))) (list (of '("x"))) (own (of '("own"))))
+    (flet ((opened (menu &rest path) `((,(of (list menu)) :open ,(of path)))))
+      (ok (equal (click run list :part :row :index 1 :button :right) (opened "own" "x" "r1")))
+      (ok (shows-p run "Mine"))
+      (ok (equal (click run (append own '("m"))) `((,(append own '("m")) :click))))
+      (ok (equal (click run list :part :row :index 0 :button :right) (opened "cm" "x")))
+      (press run "Escape")
+      (ok (equal (click run (of '("t")) :part :row :index 1 :button :right) (opened "own" "t" "a" "a1")))
+      (press run "Escape")
+      (ok (null (click run (of '("t")) :part :row :index 0 :button :right)))
+      (testing "by key: the row of the cursor"
+        (click run list :part :row :index 1)
+        (ok (equal (press run "Shift+F10") (opened "own" "x" "r1")))
+        (destructuring-bind (x y width height) (core:rendered-rectangle run list :row 1)
+          (declare (ignore width))
+          (ok (equal (subseq (core:rendered-rectangle run own :list) 0 2) (list x (+ y height)))
+              "under it"))
+        (press run "Escape")
+        (press run "Home")
+        (ok (equal (press run "Shift+F10") (opened "cm" "x")))))))
+
+(deftest a-row-has-its-own-tooltip
+  (let ((run (start (rows-with-props))) (list (of '("x"))))
+    (flet ((over (index)
+             (multiple-value-bind (x y) (centre run list :row index)
+               (input run :pointer-move :x x :y y)
+               (advance run 2))))
+      (over 0)
+      (ok (shows-p run "List tip"))
+      (over 1)
+      (ok (shows-p run "Row tip"))
+      (ok (not (shows-p run "List tip")))
+      (over 0)
+      (ok (shows-p run "List tip"))
+      (ok (not (shows-p run "Row tip"))))))
+
+(deftest a-row-is-dragged-and-dropped-on
+  (let ((run (start (rows-with-props))) (list (of '("x"))) (tree (of '("t")))
+        (from (of '("from"))) (to (of '("to"))))
+    (start-drag run list to :row 1)
+    (ok (equal (release-at run to) `((,to :drop :row :on "text"))))
+    (testing "within its list"
+      (multiple-value-bind (x y) (centre run list :row 1)
+        (input run :pointer-down :x x :y y :button :left))
+      (multiple-value-bind (x y) (centre run list :row 0)
+        (input run :pointer-move :x x :y y))
+      (ok (equal (release-at run list :row 0) `((,list :drop :row :on "r0")))))
+    (testing "not on itself"
+      (start-drag run list to :row 1)
+      (ok (null (release-at run list :row 1))))
+    (testing "a row with no payload, and a disabled one"
+      (dolist (index '(0 2))
+        (start-drag run list to :row index)
+        (ok (null (release-at run to)))))
+    (testing "a drop on a row"
+      (start-drag run from to)
+      (ok (equal (release-at run list :row 1) `((,(append list '("r1")) :drop :it :on nil))))
+      (start-drag run from to)
+      (ok (equal (release-at run list :row 0) `((,list :drop :it :on "r0"))))
+      (start-drag run from to)
+      (ok (equal (release-at run tree :row 1) `((,(append tree '("a" "a1")) :drop :it :on nil)))))
+    (testing "and Escape"
+      (start-drag run list to :row 1)
+      (press run "Escape")
+      (ok (null (release-at run to))))))
+
+(deftest a-pointer-inside-one-row-asks-nothing
+  (let* ((program (rows-with-props)) (run (start program)) (list (of '("x"))))
+    (multiple-value-bind (x y) (centre run list :row 1)
+      (input run :pointer-move :x x :y y)
+      (let ((serial (length (program-log program))))
+        (loop for step below 5 do (ok (null (input run :pointer-move :x (+ x step) :y y))))
+        (ok (= serial (length (program-log program))))))))
+
 (deftest every-export-is-documented
   (do-external-symbols (symbol :ui-backend-rendered)
     (ok (or (documentation symbol 'function) (documentation symbol 'type)

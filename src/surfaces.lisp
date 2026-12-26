@@ -81,7 +81,11 @@
 (define-widget (:popover) (kind props states context)
   (:insets () (frame-insets context (part-look context kind props states :self)))
   (:size (width) (insets-size (content-insets kind props states context)))
-  (:items (rectangle) (list (frame-item context kind props states rectangle))))
+  (:items (rectangle)
+          (list* (frame-item context kind props states rectangle)
+                 (scroll-bar-items context
+                                   (inset rectangle (content-insets kind props states context))
+                                   states))))
 
 (define-widget (:dialog) (kind props states context)
   (:insets ()
@@ -129,6 +133,10 @@
 (defun alert-buttons (props)
   "The buttons of an alert, (LABEL . VALUE); with none, one that closes it."
   (or (getf props :buttons) (list (list "OK"))))
+
+(defun alert-button (props index)
+  "The number of the button of an alert that has the focus, INDEX held to those there are."
+  (clamp (or index 0) 0 (1- (length (alert-buttons props)))))
 
 (defun alert-parts (props)
   (loop for (label) in (alert-buttons props)
