@@ -33,7 +33,7 @@ start when it is larger than the viewport."
   (loop for inner = native then outer
         for outer = (and (not (float-p inner)) (native-parent inner))
         while outer
-        when (and (native-viewport-path outer) (native-viewport outer) (native-rectangle native))
+        when (and (scrolls-children-p outer) (native-viewport outer) (native-rectangle native))
           do (scroll-into-view backend outer (native-rectangle native))
              (arrange-window backend)))
 

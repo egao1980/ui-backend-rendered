@@ -8,6 +8,8 @@
 (defun set-open-menu (backend menu &optional anchor)
   "Show the list of MENU, NIL for none, and those of the menus it is in."
   (let ((stage (backend-stage backend)))
+    (when (and menu (not (member menu (open-menus stage))))
+      (setf (view menu :scroll) nil))
     (setf (stage-open-menu stage) menu
           (stage-menu-anchor stage) (or anchor (and menu (ancestor menu '(:menu))
                                                     (stage-menu-anchor stage)))

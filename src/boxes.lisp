@@ -393,10 +393,11 @@ box, which is the title."
                               (menu-list-insets context)
                               (look-metric context (look context :menu) :gap)))))
 
-(defun float-box (box centred padding)
+(defun float-box (box centred padding &key tall)
   "BOX over the whole window, at its corner: a float is moved to its place afterwards. It is
-no larger than the window less PADDING, and with CENTRED at least half as wide. In a window
-that is too small these wishes give way, not the layout."
+no larger than the window less PADDING, and with CENTRED at least half as wide; with TALL as
+high as its content, for one that is cut to its room there. In a window that is too small
+these wishes give way, not the layout."
   (let ((key (layout:box-key box)))
     (layout:box nil
                 :children (list box)
@@ -406,9 +407,10 @@ that is too small these wishes give way, not the layout."
                   (:constraint wide (<= (layout:width ,key)
                                         (- (layout:width :self) ,(* 2 padding)))
                    :strength (:strong 4))
-                  (:constraint high (<= (layout:height ,key)
-                                        (- (layout:height :self) ,(* 2 padding)))
-                   :strength (:strong 4))
+                  ,@(unless tall
+                      `((:constraint high (<= (layout:height ,key)
+                                              (- (layout:height :self) ,(* 2 padding)))
+                         :strength (:strong 4))))
                   ,@(when centred
                       `((:constraint half (>= (layout:width ,key) (/ (layout:width :self) 2))
                          :strength (:strong 2))))))))
@@ -437,7 +439,7 @@ OPEN-MENUS are the menus whose lists show, the outermost first."
                           (not (eq (native-kind float) :popover)) padding))))
       (dolist (menu open-menus)
         (add (float-box (menu-list-box menu plan (append (next) (list (menu-list-key menu))))
-                        nil 0))))
+                        nil 0 :tall t))))
     (setf boxes (nreverse boxes))
     (let ((keys (layout:box-keys boxes)))
       (layout:box (first root)

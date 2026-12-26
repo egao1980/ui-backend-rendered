@@ -109,12 +109,26 @@ for a gesture and NIL for a key."))
     (when (and index (< -1 index (length options)))
       (change backend native (option-key (nth index options))))))
 
+(defun show-option (backend native)
+  "Scroll the open list of NATIVE so that the option the keys are on shows."
+  (when (native-viewport native)
+    (let* ((context (backend-context backend)) (props (props-of backend native))
+           (look (part-look context (native-kind native) props '() :list))
+           (step (nth-value 2 (option-viewport context look (native-list native) 0))))
+      (destructuring-bind (x y width height) (native-viewport native)
+        (declare (ignore height))
+        (scroll-into-view backend native
+                          (list x (- (+ y (* step (view native :option)))
+                                     (second (offset native)))
+                                width (metric context :control)))))))
+
 (defun step-option (backend native step)
   "The arrows choose the next option; while a list is open they only move in it."
   (let* ((props (props-of backend native)) (count (length (getf props :options))))
-    (if (open-list-p backend native)
-        (setf (view native :option) (next-index (view native :option) step count))
-        (choose-option backend native (next-index (value-index props) step count)))))
+    (cond ((open-list-p backend native)
+           (setf (view native :option) (next-index (view native :option) step count))
+           (show-option backend native))
+          (t (choose-option backend native (next-index (value-index props) step count))))))
 
 (define-action (:option-next) (backend native hit) (step-option backend native 1))
 (define-action (:option-previous) (backend native hit) (step-option backend native -1))
@@ -124,7 +138,9 @@ for a gesture and NIL for a key."))
     (cond ((open-list-p backend native)
            (setf (stage-open-list stage) nil))
           (t (setf (stage-open-list stage) native
-                   (view native :option) (or (value-index (props-of backend native)) 0))))))
+                   (view native :option) (or (value-index (props-of backend native)) 0))
+             (arrange-window backend)
+             (show-option backend native)))))
 
 (define-action (:close-list) (backend native hit)
   (setf (stage-open-list (backend-stage backend)) nil))
