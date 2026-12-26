@@ -2,6 +2,20 @@
 
 ;;; What is under a point. The items that are drawn are the items that are hit.
 
+(defstruct (entry (:constructor make-entry (native layer rectangle clip states tick context
+                                                   ink))
+                  (:copier nil))
+  "LAYER of NATIVE's picture. INK is what it may paint, for the damage. Two entries that say
+the same have the same picture."
+  (native nil :read-only t)
+  (layer :under :read-only t)           ; :under :over :float, :shade or :tooltip
+  (rectangle nil :read-only t)
+  (clip nil :read-only t)
+  (states '() :read-only t)
+  (tick 0 :read-only t)
+  (context nil :read-only t)
+  (ink nil :read-only t))
+
 (defstruct (hit (:constructor make-hit (native part index x y &optional modifiers))
                 (:copier nil))
   "A point of the window and what stands there in front: a native and one of its parts."

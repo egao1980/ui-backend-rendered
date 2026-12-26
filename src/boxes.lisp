@@ -137,11 +137,14 @@ takes the height that is left over in the window."))
         when (member (native-kind child) +natural-width-kinds+)
           collect (node-key plan child)))
 
-(defun filled-height (plan)
+(defun filled-height (plan &optional (least 0))
   "The sizes of something that scrolls and takes what is left over: no wish, and a quarter
-of the window at least."
+of the window at least, or LEAST when that is more."
   (list :preferred-height 0
-        :min-height (if (plan-room plan) (snap (plan-context plan) (/ (plan-room plan) 4)) 0)))
+        :min-height (max least
+                         (if (plan-room plan)
+                             (snap (plan-context plan) (/ (plan-room plan) 4))
+                             0))))
 
 ;;; Leaves.
 
@@ -302,9 +305,15 @@ of the window at least."
                             (list (at-least (natural-size plan native) 'title)))))
 
 (defmethod node-box ((kind (eql :scroll)) native plan path fill)
-  (framed-viewport native plan path (or (prop native :direction) :vertical)
-                   (cond (fill (filled-height plan))
-                         ((plan-room plan) (list :max-height (/ (plan-room plan) 2))))))
+  ;; however small the window is, its label has its room and a line shows below it
+  (destructuring-bind (top right bottom left) (frame-insets-of plan native)
+    (declare (ignore right left))
+    (let* ((context (plan-context plan))
+           (least (+ top bottom (line-height context (look context :text)))))
+      (framed-viewport native plan path (or (prop native :direction) :vertical)
+                       (cond (fill (filled-height plan least))
+                             ((plan-room plan)
+                              (list :max-height (max least (/ (plan-room plan) 2)))))))))
 
 (defmethod node-box ((kind (eql :dialog)) native plan path fill)
   (declare (ignore fill))

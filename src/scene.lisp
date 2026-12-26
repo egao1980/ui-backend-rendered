@@ -4,20 +4,6 @@
 ;;; last one: what differs is the damage. Pictures are made when they are asked for, and
 ;;; kept on the native as long as its entry says the same.
 
-(defstruct (entry (:constructor make-entry (native layer rectangle clip states tick context
-                                            ink))
-                  (:copier nil))
-  "LAYER of NATIVE's picture. INK is what it may paint, for the damage. Two entries that say
-the same have the same picture."
-  (native nil :read-only t)
-  (layer :under :read-only t)           ; :under :over :float, :shade or :tooltip
-  (rectangle nil :read-only t)
-  (clip nil :read-only t)
-  (states '() :read-only t)
-  (tick 0 :read-only t)
-  (context nil :read-only t)
-  (ink nil :read-only t))
-
 (defun same-picture-p (one other)
   (and (eq (entry-native one) (entry-native other))
        (eql (entry-tick one) (entry-tick other))
@@ -153,6 +139,11 @@ the same have the same picture."
                (component (widget-theme (native-kind native) '() '())))
            (grow rectangle (max focus (or (shadow-reach (look context component)) 0))))))))
 
+(defun scrolled-by-p (child native)
+  "True when CHILD is in what NATIVE scrolls: the menu bar of a window is not."
+  (let ((outer (native-viewport-path native)) (path (native-path child)))
+    (and outer path (eql (mismatch outer path :test #'equal) (length outer)))))
+
 (defun entries-of (backend native clip entries)
   "ENTRIES, front first, with those of NATIVE and what is in its flow in front of them."
   (let ((rectangle (native-rectangle native)))
@@ -172,7 +163,9 @@ the same have the same picture."
             ;; the items of a menu show when it is open, and then over the window
             (unless (eq (native-kind native) :menu)
               (dolist (child (flow-children native))
-                (setf entries (entries-of backend child inside entries))))
+                (setf entries (entries-of backend child
+                                          (if (scrolled-by-p child native) inside clip)
+                                          entries))))
             (when (or (native-viewport-path native) (eq (native-kind native) :split))
               (add :over))
             entries)))))

@@ -149,5 +149,7 @@ NIL for TARGET itself. The outer quarters of a child are before and after it."
 
 (define-action (:drop) (backend native hit)
   (let ((source (stage-dragging (backend-stage backend))))
-    (multiple-value-bind (position key) (drop-place backend native hit)
-      (send backend native :drop (prop source :drag) position key))))
+    ;; UI-DISPATCH does not say what is dropped, so its rule against this cannot see it
+    (unless (eq source native)
+      (multiple-value-bind (position key) (drop-place backend native hit)
+        (send backend native :drop (prop source :drag) position key)))))

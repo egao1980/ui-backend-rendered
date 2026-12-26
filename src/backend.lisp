@@ -254,12 +254,15 @@ rule is logic-protocol's error with its restart."
   (queue-facts backend))
 
 (defmethod ui:backend-subscribe ((backend rendered-backend) subscription)
-  (push subscription (stage-subscriptions (backend-stage backend))))
+  (push subscription (stage-subscriptions (backend-stage backend)))
+  ;; no commit has to follow
+  (judge-tree backend))
 
 (defmethod ui:backend-unsubscribe ((backend rendered-backend) subscription)
   (let ((stage (backend-stage backend)))
     (setf (stage-subscriptions stage)
-          (remove subscription (stage-subscriptions stage) :test #'equal :count 1))))
+          (remove subscription (stage-subscriptions stage) :test #'equal :count 1))
+    (judge-tree backend)))
 
 (defmethod ui:backend-clipboard-read ((backend rendered-backend))
   (host-clipboard-text (rendered-backend-host backend)))

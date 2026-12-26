@@ -212,26 +212,27 @@
       (send backend (stage-window stage) :focus (and focused t)))))
 
 (defmethod handle-event ((name (eql :resize)) backend &key width height)
-  (let* ((stage (backend-stage backend)) (window (stage-window stage)))
-    (unless (and window (equal (list width height) (cddr (native-rectangle window))))
+  (let* ((stage (backend-stage backend)) (window (stage-window stage))
+         (rectangle (and window (native-rectangle window)))
+         ;; what was asked for last; the window may not have that size when it cannot
+         (now (list (or (rendered-backend-width backend) (third rectangle))
+                    (or (rendered-backend-height backend) (fourth rectangle)))))
+    (unless (equal (list width height) now)
       (setf (slot-value backend 'width) width
             (slot-value backend 'height) height
             (stage-stale-p stage) t)
-      (queue-facts backend)
       (when window (send backend window :resize width height)))))
 
 (defmethod handle-event ((name (eql :scale)) backend &key scale)
   (unless (= scale (rendered-backend-scale backend))
     (setf (slot-value backend 'scale) scale)
-    (renew-context backend)
-    (queue-facts backend)))
+    (renew-context backend)))
 
 (defmethod handle-event ((name (eql :appearance)) backend &key appearance)
   (setf (slot-value backend 'scheme) appearance)
   (unless (own-theme-p backend)
     (setf (slot-value backend 'theme) (host-theme (rendered-backend-host backend))))
-  (renew-context backend)
-  (queue-facts backend))
+  (renew-context backend))
 
 (defmethod handle-event ((name (eql :close)) backend &key)
   (let ((window (stage-window (backend-stage backend))))
@@ -247,6 +248,8 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
   (let ((backend (run-backend run)) (*taken* '()))
     (apply #'handle-event (first event) backend (rest event))
     (settle backend)
+    ;; after the layout: UI-CALL runs it at once when the run is idle
+    (queue-facts backend)
     (reverse *taken*)))
 
 (defun event-facts (backend event)

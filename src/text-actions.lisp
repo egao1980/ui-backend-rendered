@@ -21,8 +21,14 @@ began with EXTEND, and else is empty."
         finally (return best)))
 
 (defun line-end (string start end)
-  "END without the line break the line from START to END of STRING ends with."
-  (+ start (length (string-right-trim '(#\Newline #\Return) (subseq string start end)))))
+  "The last gap that shows in the line from START to END of STRING: before the line break it
+ends with, and where the text wraps before its last character, as the gap after that one is
+the start of the next line."
+  (let ((trimmed (+ start (length (string-right-trim '(#\Newline #\Return)
+                                                     (subseq string start end))))))
+    (if (and (= trimmed end) (< end (length string)))
+        (max start (1- end))
+        trimmed)))
 
 (defun caret-at (backend native x y)
   "The index of the gap in NATIVE's text nearest to a point of the window."
