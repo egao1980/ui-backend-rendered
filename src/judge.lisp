@@ -26,6 +26,12 @@
        (some (lambda (size extent) (plusp (offset-limit size extent)))
              (cddr (native-viewport native)) (native-extent native))))
 
+(defun resizable-p (native)
+  "True for a split whose divider can be moved."
+  (and (eq (native-kind native) :split)
+       (or (prop native :on-change) (prop native :initial-position))
+       t))
+
 (defun native-facts (backend native position)
   "What the rules know about NATIVE, as the head of the rules' file lists it."
   (let ((stage (backend-stage backend))
@@ -51,7 +57,7 @@
        (when-true (scrolls-p native) :scrollable)
        (when-true (native-strip native) :wide-strip)
        (when-true (prop native :read-only) :read-only)
-       (when-true (and (eq kind :split) (or (prop native :on-change) (prop native :initial-position))) :resizable)
+       (when-true (resizable-p native) :resizable)
        (when menu (list (list :context-menu handle (native-handle menu))))
        (when-true (prop native :drag) :draggable)
        (when-true (and (prop native :on-drop) (not (eq kind :window))) :drop-target)))))

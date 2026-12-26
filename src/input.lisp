@@ -37,17 +37,18 @@
 (defun event-name-p (name)
   (and (assoc name +events+) t))
 
+(defun refuse-value (datum type)
+  "Signal the TYPE-ERROR for DATUM without a text in it: who types it may be typing a secret."
+  ;; a name or a number says what is wrong; of anything else only the class does
+  (error 'type-error :datum (if (typep datum '(or symbol real))
+                                datum
+                                (class-name (class-of datum)))
+                     :expected-type type))
+
 (defun check-event (event)
-  "Signal a TYPE-ERROR unless EVENT is one, before anything is changed. The condition has no text
-of a field in it: who types it may be typing a secret."
-  (labels ((refuse (datum type)
-             ;; a name or a number says what is wrong; of anything else only the class does
-             (error 'type-error :datum (if (typep datum '(or symbol real))
-                                           datum
-                                           (class-name (class-of datum)))
-                                :expected-type type))
-           (refuse-event ()
-             (refuse (if (consp event) (first event) event) 'event)))
+  "Signal a TYPE-ERROR unless EVENT is one, before anything is changed."
+  (flet ((refuse-event ()
+           (refuse-value (if (consp event) (first event) event) 'event)))
     (unless (typep event 'event) (refuse-event))
     (let ((keys (rest event)) (optional nil))
       (unless (and (null (cdr (last keys))) (evenp (length keys))) (refuse-event))
@@ -57,7 +58,7 @@ of a field in it: who types it may be typing a secret."
             (destructuring-bind (key type) row
               (let ((value (getf keys key event)))
                 (cond ((eq value event) (unless optional (refuse-event)))
-                      ((not (typep value type)) (refuse value type))))))))))
+                      ((not (typep value type)) (refuse-value value type))))))))))
 
 ;;; ---- intents ----
 
@@ -275,23 +276,31 @@ node it is on when that or one above it is dragged."
 
 ;;; ---- the entrance ----
 
-(defun rendered-input (run event)
-  "Take one event of the host, a list as the contract's table \"Input\" has it -> the events
-the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
-  (ui:check-ui-thread run 'rendered-input)
-  (check-event event)
-  (let* ((backend (run-backend run)) (stage (backend-stage backend)) (*taken* '()))
-    (let ((*entering* t) (name (first event)))
+(defun take-input (backend name function)
+  "Call FUNCTION, which does what the input NAME asks -> its value, and the events the run took,
+(KEY-PATH EVENT . PAYLOAD) each, in their order."
+  (let ((stage (backend-stage backend)) (*taken* '()) (value nil))
+    (let ((*entering* t))
       (empty-outbox backend)
       (end-answer backend)
-      (apply #'handle-event name backend (rest event))
+      (setf value (funcall function))
       ;; both are about the very next event
       (unless (eq name :key) (setf (stage-used-chord stage) nil))
       (unless (eq name :composition) (setf (stage-composed-p stage) nil))
       (settle backend))
     ;; after the layout: UI-CALL runs it at once when the run is idle
     (queue-facts backend)
-    (reverse *taken*)))
+    (values value (reverse *taken*))))
+
+(defun rendered-input (run event)
+  "Take one event of the host, a list as the contract's table \"Input\" has it -> the events
+the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
+  (ui:check-ui-thread run 'rendered-input)
+  (check-event event)
+  (let ((backend (run-backend run)))
+    (nth-value 1 (take-input backend (first event)
+                             (lambda ()
+                               (apply #'handle-event (first event) backend (rest event)))))))
 
 (defun event-facts (backend event)
   "What the rules would be told of EVENT, and the native it is about, two values."
