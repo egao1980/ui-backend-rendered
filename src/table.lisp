@@ -90,7 +90,7 @@ equally; with too little every column gives up the same part of its width."
          (direction (sort-direction props index))
          (width (min (third room) (text-width context look (shown (getf column :header))))))
     (make-item :header index cell
-               :look (list* :border nil look) :frame t :clip clip
+               :look (list* :border nil :outline nil look) :frame t :clip clip
                :content
                (append
                 `((:line ,(without-top cell (- (fourth cell) (metric context :line-width)))
@@ -112,7 +112,7 @@ equally; with too little every column gives up the same part of its width."
 
 (defun table-row-items (kind props states context edges index rectangle clip)
   "The row at INDEX and its cells. Below the last row stands the frame, not a line."
-  (let ((row (part-look context kind props states :row index))
+  (let ((row (row-look context kind props states index))
         (cell (part-look context kind props states :cell index))
         (line (metric context :line-width)))
     (destructuring-bind (x y width height) rectangle
@@ -168,12 +168,13 @@ equally; with too little every column gives up the same part of its width."
                                                  (metric context :line-width)))))
            (clip (list header (list radius radius 0 0))))
       (loop for (left right) on (column-edges context props (first header) (third header))
-            while right
-            for column in (getf props :columns)
-            for index from 0
-            collect (header-item kind props states context index column
-                                 (list left (second header) (- right left) (fourth header))
-                                 clip)))))
+                  while right
+                  for column in (getf props :columns)
+                  for index from 0
+                  for cell = (list left (second header) (- right left) (fourth header))
+                  collect (header-item kind props states context index column cell clip)
+                  ;; the theme's outline would stand outside the cell, where CLIP cuts it
+                  append (cursor-ring states context :header index cell clip)))))
 
 (defun table-body-items (kind props states context header body offset)
   "The rows that show in BODY, or the text that says there are none."
@@ -183,7 +184,8 @@ equally; with too little every column gives up the same part of its width."
     (if (getf props :rows)
         (row-items body row (length (getf props :rows)) offset
                    (lambda (index rectangle)
-                     (table-row-items kind props states context edges index rectangle clip)))
+                     (append (table-row-items kind props states context edges index rectangle clip)
+                             (cursor-ring states context :row index rectangle clip))))
         (list (text-item nil nil
                          (top-band (inset body (sides-only
                                                 (look-padding context
@@ -218,6 +220,7 @@ equally; with too little every column gives up the same part of its width."
                      (make-item :self nil frame :look look :frame t))
                (header-items kind props states context header)
                (table-body-items kind props states context header body offset)
-               (bar-items context body extent offset)
+               (append (bar-items context body extent offset)
+                       (box-ring states context frame (getf look :radius 0)))
                (when (plusp (pager-room context props))
                  (pager-items kind props states context pager)))))))

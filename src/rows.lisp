@@ -27,6 +27,22 @@ rectangle; COUNT rows ROW high, OFFSET scrolled away."
           (loop for (index row) in (getf states :missing)
                 collect (missing-row-item context :row index row nil))))
 
+(defun row-look (context kind props states index)
+  "The style of the row at INDEX. A focused one is no other: its ring says so, and the theme's
+background of it is the one of a selected row."
+  (part-look context kind props (list* :focused nil states) :row index))
+
+(defun box-ring (states context box radius)
+  "The ring round the BOX of a widget of rows that has the focus, a list of one item or none."
+  (when (getf states :focused)
+    (list (ring-item context box radius :inside (getf states :ring-inside)))))
+
+(defun cursor-ring (states context part index rectangle clip &optional (radius 0))
+  "The ring inside RECTANGLE when the cursor is on the part there, a row or a header: a list of
+one item or none."
+  (when (state-on-part-p (getf states :focused) part index)
+    (list (ring-item context rectangle radius :inside t :clip clip))))
+
 (defun inner-clip (context look rectangle &key (top t))
   "The clip of what fills RECTANGLE inside the border of the frame LOOK: the frame's
 corners, those at the top only with TOP."
@@ -84,17 +100,22 @@ corners, those at the top only with TOP."
                                  :look frame :frame t))
                 (row-items viewport (row-height kind context) (all-rows kind props) offset
                            (lambda (index row)
-                             (let ((look (part-look context kind props states :row index))
+                             (let ((look (row-look context kind props states index))
                                    (clip (inner-clip context frame viewport))
                                    (option (row-datum kind props index)))
-                               (list (if option
-                                         (make-item :row index row
-                                                    :look look :frame t :clip clip
-                                                    :content `((:text
-                                                                ,(inset row (sides-only (row-pad context)))
-                                                                ,(option-text option) ,look)))
-                                         (missing-row-item context :row index row clip))))))
-                (bar-items context viewport extent offset))))))
+                               (list* (if option
+                                          (make-item :row index row
+                                                     :look look :frame t :clip clip
+                                                     :content `((:text
+                                                                 ,(inset row (sides-only (row-pad context)))
+                                                                 ,(option-text option) ,look)))
+                                          (missing-row-item context :row index row clip))
+                                      (cursor-ring states context :row index row clip)))))
+                (append (bar-items context viewport extent offset)
+                        (box-ring states context
+                                  (without-top rectangle
+                                               (list-label-room kind props states context))
+                                  (getf frame :radius 0))))))))
 
 (defun tree-indent (context item)
   "How far the triangle of ITEM is from the start of its row's text."
@@ -102,7 +123,7 @@ corners, those at the top only with TOP."
 
 (defun tree-row-items (kind props states context index row clip)
   (let* ((item (row-datum kind props index))
-         (look (part-look context kind props states :row index))
+         (look (row-look context kind props states index))
          (inside (inset row (sides-only (row-pad context))))
          (toggle (metric context :indent))
          (line (inset inside (list 0 0 0 (tree-indent context item)))))
@@ -143,13 +164,16 @@ corners, those at the top only with TOP."
         (append (list (list-label kind props states rectangle context))
                 (row-items viewport (row-height kind context) (all-rows kind props) offset
                            (lambda (index row)
-                             ;; a focus outline stands outside its row
                              (let ((clip (when (plusp (offset-limit (fourth viewport) extent))
                                            (list viewport 0))))
-                               (if (row-datum kind props index)
-                                   (tree-row-items kind props states context index row clip)
-                                   (list (missing-row-item context :row index row clip))))))
-                (bar-items context viewport extent offset))))))
+                               (append
+                                (if (row-datum kind props index)
+                                    (tree-row-items kind props states context index row clip)
+                                    (list (missing-row-item context :row index row clip)))
+                                (cursor-ring states context :row index row clip
+                                             (getf (look context :tree-item) :radius 0))))))
+                (append (bar-items context viewport extent offset)
+                        (box-ring states context viewport 0)))))))
 
 (define-widget (:option :tree-item) (kind props states context)
   (:size (width)

@@ -1140,6 +1140,101 @@ ANSWER the program mounts what is asked for."
         (loop for step below 5 do (ok (null (input run :pointer-move :x (+ x step) :y y))))
         (ok (= serial (length (program-log program))))))))
 
+;;; ---- where the keyboard is ----
+
+(defun rings (run)
+  "What the focus rings in RUN's picture enclose, their line included: (X Y WIDTH HEIGHT)..."
+  (loop for (nil x y width height nil paint) in (ops :rounded-rect (picture run))
+        when (equal paint (canvas:make-stroke-paint (color :accent :light)
+                                                    :width (token :focus-width)))
+          collect (let ((half (/ (token :focus-width) 2)))
+                    (list (- x half) (- y half) (+ width half half) (+ height half half)))))
+
+(defun around (rectangle)
+  "Where the ring of a button at RECTANGLE ends."
+  (destructuring-bind (x y width height) rectangle
+    (let ((reach (+ (token :focus-width) (token :focus-offset))))
+      (list (- x reach) (- y reach) (+ width reach reach) (+ height reach reach)))))
+
+(defun rows-node (kind &rest options)
+  "A list, a tree or a table of three rows, key \"rows\"."
+  (ecase kind
+    (:listbox (apply #'ui:listbox (options-of "a" "b" "c") :key "rows" options))
+    (:tree (apply #'ui:tree (loop for key in '("a" "b" "c")
+                                  collect (ui:tree-item key '() :key key))
+                  :key "rows" options))
+    (:table (apply #'people :key "rows" options))))
+
+(deftest-parametrize rows-show-the-focus
+    ((kind) (:listbox) (:tree) (:table))
+  (testing (string-downcase kind)
+    (let* ((run (start (window-of (ui:button "Go" :key "go") (rows-node kind))))
+           (path '("main" "rows")))
+      (ok (null (rings run)) "nothing at the start")
+      (press run "Tab")
+      (ok (equal (core:rendered-focus run) path))
+      (ok (member (around (core:rendered-rectangle run path)) (rings run) :test #'equal)
+          "a button's ring round the box")
+      (ok (member (core:rendered-rectangle run path :row 0) (rings run) :test #'equal)
+          "and one inside the row the cursor is on")
+      (press run "ArrowDown")
+      (ok (= (length (rings run)) 2))
+      (ok (member (core:rendered-rectangle run path :row 1) (rings run) :test #'equal)
+          "it goes with the cursor")
+      (press run "Tab")
+      (ok (equal (rings run) (list (around (core:rendered-rectangle run '("main" "go")))))
+          "the button's own, and no other")
+      (click run path :part :row :index 2)
+      (ok (equal (core:rendered-focus run) path))
+      (ok (null (rings run)) "none when the focus came by the pointer, as for a button"))))
+
+(deftest a-header-shows-the-focus
+  ;; the theme's outline stands outside the cell, where the header is cut
+  (let ((run (start (window-of (rows-node :table)))) (path '("main" "rows")))
+    (press run "Tab" "ArrowRight")
+    (ok (member (core:rendered-rectangle run path :header 0) (rings run) :test #'equal))
+    (press run "ArrowRight")
+    (ok (member (core:rendered-rectangle run path :header 1) (rings run) :test #'equal))
+    (ok (= (length (rings run)) 2) "and the box's")))
+
+(deftest-parametrize the-cursor-is-not-the-selection
+    ((kind selected) (:listbox '("b")) (:table '(1)))
+  (testing (string-downcase kind)
+    (let* ((run (start (window-of (rows-node kind :selection-mode :multiple
+                                                  :initial-selected selected))))
+           (path '("main" "rows")))
+      (flet ((tinted ()
+               (loop for op in (append (ops :rect (picture run)) (ops :rounded-rect (picture run)))
+                     when (equal (first (last op))
+                                 (canvas:make-fill-paint (color :accent-soft :light)))
+                       collect (subseq op 1 5))))
+        (press run "Tab")
+        (ok (equal (tinted) (list (core:rendered-rectangle run path :row 1)))
+            "the row that is selected")
+        (press run "Space")
+        (ok (= (length (tinted)) 2) "Space on the first row selects that one too")))))
+
+(deftest-parametrize a-ring-is-not-cut
+    ((kind) (:listbox) (:tree) (:table))
+  (testing (string-downcase kind)
+    ;; the pane has no room round the rows
+    (let* ((run (start (window-of (ui:scroll (list (rows-node kind)) :key "pane"))))
+           (path '("main" "pane" "rows")))
+      (press run "Tab")
+      (ok (equal (core:rendered-focus run) path))
+      (ok (member (core:rendered-rectangle run path) (rings run) :test #'equal)
+          "just inside the edge of the box"))))
+
+(deftest the-bar-of-a-split-shows-the-focus
+  (let ((run (split-model)))
+    (ok (null (rings run)))
+    (press run "Tab")
+    (ok (equal (core:rendered-focus run) '("main" "s")))
+    (destructuring-bind (x y width height) (core:rendered-rectangle run '("main" "s") :divider)
+      (let ((reach (+ (token :focus-width) (token :focus-offset))))
+        (ok (equal (rings run) (list (list (- x reach) y (+ width reach reach) height)))
+            "along the bar, and not beyond its ends")))))
+
 (deftest every-export-is-documented
   (do-external-symbols (symbol :ui-backend-rendered)
     (ok (or (documentation symbol 'function) (documentation symbol 'type)

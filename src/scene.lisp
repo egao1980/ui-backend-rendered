@@ -28,8 +28,8 @@
         (:tabs (list :tab (active-tab props)))
         (:table (if (view native :column)
                     (list :header (view native :column))
-                    (at :row (marked-row backend native :row))))
-        ((:listbox :tree) (at :row (marked-row backend native :row)))
+                    (at :row (current-row backend native))))
+        ((:listbox :tree) (at :row (current-row backend native)))
         (:alert (list :button (alert-button props (view native :button))))
         (:file-chooser (list (or (view native :button) :text) nil))
         (t t)))))
@@ -119,12 +119,19 @@
                (component (widget-theme (native-kind native) '() '())))
            (grow rectangle (max focus (or (shadow-reach (look context component)) 0))))))))
 
+(defun ring-states (backend rectangle clip states)
+  "STATES, and :RING-INSIDE when CLIP leaves no room for a focus ring round RECTANGLE."
+  (if (and clip (getf states :focused)
+           (not (within-p (grow rectangle (ring-reach (backend-context backend))) clip)))
+      (list* :ring-inside t states)
+      states))
+
 (defun entries-of (backend native clip entries)
   "ENTRIES, front first, with those of NATIVE and what is in its flow in front of them."
   (let ((rectangle (native-rectangle native)))
     (if (null rectangle)
         entries
-        (let ((states (native-states backend native))
+        (let ((states (ring-states backend rectangle clip (native-states backend native)))
               (inside (if (and clip (native-viewport-path native) (native-viewport native))
                           (or (meet clip (native-viewport native)) (list 0 0 0 0))
                           clip)))

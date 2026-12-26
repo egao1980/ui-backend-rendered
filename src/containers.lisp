@@ -249,14 +249,22 @@
   (:items (rectangle)
     (multiple-value-bind (first divider second)
         (split-parts kind props states rectangle context)
-      (list (make-item :first nil first)
-            (make-item :second nil second)
-            (make-item :divider nil divider
-                       :content `((:line ,divider ,(getf (part-look context kind props states
-                                                                    :divider)
-                                                         :border))))
-            ;; over the panes: they reach the edges
-            (frame-item context kind props states rectangle :layer :over)))))
+      (list* (make-item :first nil first)
+             (make-item :second nil second)
+             (make-item :divider nil divider
+                        :content `((:line ,divider ,(getf (part-look context kind props states
+                                                                     :divider)
+                                                          :border))))
+             ;; over the panes: they reach the edges
+             (frame-item context kind props states rectangle :layer :over)
+             (when (getf states :focused)
+               ;; round the bar, but not beyond its ends
+               (let ((reach (ring-reach context)))
+                 (list (ring-item context
+                                  (inset divider (if (eq (getf props :direction :horizontal) :vertical)
+                                                     (list 0 reach 0 reach)
+                                                     (list reach 0 reach 0)))
+                                  0 :layer :over))))))))
 
 ;;; ---- rows of children ----
 

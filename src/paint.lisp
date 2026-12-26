@@ -162,6 +162,24 @@ with its first SHIFT scrolled away; or with WRAP lines from the top."
   "OPERATIONS as one layer of OPACITY."
   (append (list (canvas:draw-layer opacity)) operations (list (canvas:draw-restore))))
 
+(defun ring-look (context)
+  "The outline of a focused button: the ring of whatever the theme has none for."
+  (look context :button :states '(:focused)))
+
+(defun ring-reach (context)
+  "How far that ring reaches beyond what it is round."
+  (let ((look (ring-look context)))
+    (+ (look-metric context look :outline-width) (look-metric context look :outline-offset))))
+
+(defun ring-item (context rectangle radius &key inside clip (layer :under))
+  "The focus ring round RECTANGLE, whose corners have RADIUS; with INSIDE just inside its edge."
+  (let* ((reach (if inside (ring-reach context) 0))
+         (look (list* :radius (max 0 (- radius reach)) (ring-look context))))
+    (make-item :self nil rectangle
+               :clip clip :layer layer
+               :content `((:operations
+                           ,@(paint-outline context look (inset rectangle (even-insets reach))))))))
+
 (defun paint-item (context item)
   (let* ((look (item-look item)) (rectangle (item-rectangle item))
          (operations
