@@ -15,7 +15,10 @@
    (images :initarg :images :reader draw-context-images
            :documentation "NIL, or a function from an asset name to an image source or NIL.")
    (looks :initform (make-hash-table :test 'equal) :reader context-looks
-          :documentation "(COMPONENT VARIANT . STATES) -> the resolved style, see LOOK."))
+          :documentation "(COMPONENT VARIANT . STATES) -> the resolved style, see LOOK.")
+   (kept :initform (list (make-hash-table :test 'eq) (make-hash-table :test 'eq))
+         :accessor context-kept
+         :documentation "What was measured once for a value of a program, see KEPT."))
   (:documentation "What a widget is drawn with. Read-only: another theme, scheme or scale
 is another context, so nothing kept in one can be out of date."))
 
@@ -29,6 +32,40 @@ is another context, so nothing kept in one can be out of date."))
   (check-type images (or null function))
   (make-instance 'draw-context :theme theme :scheme scheme :measurer measurer
                                :scale (rational scale) :images images))
+
+;;; ---- measured once ----
+;;; Rows, lines and a long text are values that a program replaces and does not change, so
+;;; what is measured for one holds as long as the program keeps the very same object.
+
+(defparameter +kept-data+ 100
+  "Kept for at least this many values used last, and for no more than twice as many.")
+
+(defparameter +kept-measures+ 4
+  "The measures kept for one value: a text wrapped at as many widths, for example.")
+
+(defun measures-cell (context data)
+  "The list (NIL (KEY . MEASURE)...) kept for the object DATA."
+  (destructuring-bind (recent older) (context-kept context)
+    (or (gethash data recent)
+        (let ((cell (or (gethash data older) (list nil))))
+          (when (>= (hash-table-count recent) +kept-data+)
+            (shiftf older recent (make-hash-table :test 'eq))
+            (setf (context-kept context) (list recent older)))
+          (setf (gethash data recent) cell)))))
+
+(defun call-kept (context data key measure)
+  (let* ((cell (measures-cell context data))
+         (found (assoc key (rest cell) :test #'equal)))
+    (cdr (or found
+             (let ((new (cons key (funcall measure))))
+               (setf (rest cell)
+                     (cons new (subseq (rest cell) 0 (min (length (rest cell))
+                                                          (1- +kept-measures+)))))
+               new)))))
+
+(defmacro kept ((context data &rest key) &body body)
+  "The value of BODY, worked out once in CONTEXT for the object DATA and the values of KEY."
+  `(call-kept ,context ,data (list ,@key) (lambda () ,@body)))
 
 ;;; ---- the grid ----
 
@@ -52,11 +89,16 @@ is another context, so nothing kept in one can be out of date."))
 
 (defun token (context name)
   "The value of the theme's token NAME, not rounded; a colour as a draw colour."
-  (let ((value (canvas:theme-value (draw-context-theme context) name
-                                   :scheme (draw-context-scheme context))))
-    (if (typep value 'canvas:theme-color)
-        (canvas:ensure-draw-color value)
-        value)))
+  (let ((looks (context-looks context)))
+    (multiple-value-bind (kept found) (gethash name looks)
+      (if found
+          kept
+          (setf (gethash name looks)
+                (let ((value (canvas:theme-value (draw-context-theme context) name
+                                                 :scheme (draw-context-scheme context))))
+                  (if (typep value 'canvas:theme-color)
+                      (canvas:ensure-draw-color value)
+                      value)))))))
 
 (defun metric (context name)
   "The length token NAME on the grid."
@@ -102,6 +144,17 @@ CONTEXT. NIL for no component. Read-only."
                           :color color
                           :line-height (getf look :leading (token context :leading))))
 
+(defun text-font (context look)
+  "What of LOOK the size of a text depends on."
+  (list (or (getf look :font) (token context :font))
+        (getf look :font-size (token context :text))
+        (getf look :weight (token context :weight))
+        (getf look :leading (token context :leading))))
+
+(defun wrap-width (width)
+  "WIDTH as a measurer takes it: in no room at all a text is not wrapped."
+  (and width (plusp width) width))
+
 (defun font-line (context look)
   "The height of a line of LOOK's text as it is set, not on the grid."
   (* (getf look :font-size (token context :text))
@@ -114,7 +167,7 @@ CONTEXT. NIL for no component. Read-only."
 (defun text-extent (context look string &optional width)
   "The width and height of STRING, wrapped at WIDTH when that is given; not rounded."
   (canvas:with-text-layout (layout (draw-context-measurer context) string
-                                   (text-style context look) width)
+                                   (text-style context look) (wrap-width width))
     (values (canvas:text-layout-width layout) (canvas:text-layout-height layout))))
 
 (defun text-width (context look string)
@@ -123,10 +176,11 @@ CONTEXT. NIL for no component. Read-only."
 
 (defun text-lines (context look string width)
   "The lines of STRING wrapped at WIDTH (NIL: only at line ends), (START END) each."
-  (canvas:with-text-layout (layout (draw-context-measurer context) string
-                                   (text-style context look) width)
-    (loop for line in (canvas:text-layout-lines layout)
-          collect (list (getf line :start) (getf line :end)))))
+  (kept (context string :lines width (text-font context look))
+        (canvas:with-text-layout (layout (draw-context-measurer context) string
+                                         (text-style context look) (wrap-width width))
+          (loop for line in (canvas:text-layout-lines layout)
+                collect (list (getf line :start) (getf line :end))))))
 
 (defun caret-offset (context look string index)
   "How far from the start of the line STRING the gap before INDEX is, on the grid."

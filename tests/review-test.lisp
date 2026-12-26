@@ -110,3 +110,47 @@
       (wheel run (of '("bar" "go")) :list -10000)
       (ok (inside-window-p (item 0)) "the wheel")
       (ok (core:rendered-rectangle run (of '("bar" "go")) :scroll-thumb) "a scroll bar"))))
+
+;;; ---- work for each event, not for each row ----
+
+(defclass counting-measurer (canvas:fixed-measurer)
+  ((count :initform 0 :accessor measured))
+  (:default-initargs :advance 1/2 :line-height 3/2 :ascent 1))
+
+(defmethod canvas:layout-text :before ((measurer counting-measurer) string style width)
+  (declare (ignore string style))
+  (when (and width (<= width 0)) (error "Asked for a text ~A wide." width))
+  (incf (measured measurer)))
+
+(defun many-lines (count)
+  (format nil "~{line ~D~^~%~}" (loop for i below count collect i)))
+
+(defun people-table (count)
+  (ui:table (loop for i below count collect (list (format nil "Name ~D" i) i))
+            (list (canvas:column "Name" #'first :name "name")
+                  (canvas:column "Age" #'second :name "age"))
+            :selection-mode :single :on-select :s :key "x"))
+
+(deftest-parametrize an-event-measures-what-shows ((title node)
+   ("table" (people-table 3000))
+   ("list" (ui:listbox (loop for i below 3000
+                             collect (ui:option (format nil "Option ~D" i) :key i))
+                       :on-select :s :key "x"))
+   ("code" (ui:code-block (many-lines 3000) :key "x"))
+   ("text area" (ui:textarea "T" :initial-value (many-lines 3000) :key "x")))
+  (testing title
+    (let* ((measurer (make-instance 'counting-measurer))
+           (run (start (window-of node) :measurer measurer)))
+      (flet ((count-of (&rest event)
+               (setf (measured measurer) 0)
+               (apply #'input run event)
+               (picture run)
+               (measured measurer)))
+        (press run "Tab")
+        (testing "the pointer moves"
+          (count-of :pointer-move :x 60 :y 100)
+          (ok (< (count-of :pointer-move :x 60 :y 130) 400)))
+        (testing "the wheel turns"
+          (ok (< (count-of :wheel :x 60 :y 100 :dy 40) 400)))
+        (testing "a key is pressed"
+          (ok (< (count-of :key :chord "ArrowDown") 400)))))))

@@ -264,11 +264,11 @@ of the window at least, or LEAST when that is more."
   ;; one column for all labels: every field is told how wide it is
   (let* ((children (flow-children native))
          (context (plan-context plan))
-         (width (or (widest context (look context :label)
-                            (loop for child in children
-                                  unless (member (native-kind child) '(:checkbox :switch))
-                                    when (part-p (native-kind child) :label)
-                                      collect (shown (prop child :label))))
+         (width (or (loop for child in children
+                          unless (member (native-kind child) '(:checkbox :switch))
+                            when (part-p (native-kind child) :label)
+                              maximize (text-width context (look context :label)
+                                                   (shown (prop child :label))))
                     0)))
     (dolist (child children)
       (setf (native-given child)

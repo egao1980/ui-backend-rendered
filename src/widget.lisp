@@ -111,8 +111,15 @@ others.")
 (defun blank-p (value)
   (string= (shown value) ""))
 
-(defun widest (context look strings)
-  (loop for string in strings maximize (text-width context look string)))
+(defun widest (context look data &optional (text 'shown))
+  "The widest of the strings that the function named TEXT makes of DATA's elements, or 0."
+  (kept (context data :widest text (text-font context look))
+        (loop for element in data
+              maximize (text-width context look (funcall text element)) into widest
+              finally (return (or widest 0)))))
+
+(defun option-text (option)
+  (shown (option-label option)))
 
 (defun frame-insets (context look)
   "What LOOK's border and padding take on each side."

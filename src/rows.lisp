@@ -50,10 +50,7 @@ corners, those at the top only with TOP."
           (options (getf props :options)))
       (values (max (title-width context kind props states :label)
                    (+ line line (inset-width (row-pad context))
-                      (or (widest context (part-look context kind props states :row)
-                                  (loop for option in options
-                                        collect (shown (option-label option))))
-                          0)))
+                      (widest context (part-look context kind props states :row) options 'option-text)))
               (+ (list-label-room kind props states context) line line
                  (* (length options) (row-height kind context))))))
   (:viewport (rectangle)
@@ -116,13 +113,11 @@ corners, those at the top only with TOP."
     (let ((items (getf props :items)))
       (values (max (title-width context kind props states :label)
                    (+ (inset-width (row-pad context)) (metric context :indent)
-                      (loop for item in items
-                            for index from 0
-                            maximize (+ (tree-indent context item)
-                                        (text-width context
-                                                    (part-look context kind props states
-                                                               :row index)
-                                                    (shown (first item)))))))
+                      (let ((look (part-look context kind props states :row)))
+                        (kept (context items :tree (text-font context look))
+                          (loop for item in items
+                                maximize (+ (tree-indent context item)
+                                            (text-width context look (shown (first item)))))))))
               (+ (list-label-room kind props states context)
                  (* (length items) (row-height kind context))))))
   (:viewport (rectangle)
@@ -159,17 +154,19 @@ corners, those at the top only with TOP."
 
 ;;; ---- code ----
 
-(defun code-lines (props)
+(defun code-lines (context props)
+  "The lines of a code block, without their ends."
   (let ((text (shown (getf props :text))))
-    (loop for start = 0 then (1+ end)
-          for end = (position #\Newline text :start start)
-          collect (string-right-trim '(#\Return) (subseq text start end))
-          while end)))
+    (kept (context text :code)
+          (loop for start = 0 then (1+ end)
+                for end = (position #\Newline text :start start)
+                collect (string-right-trim '(#\Return) (subseq text start end))
+                while end))))
 
 (define-widget (:code-block) (kind props states context)
   (:size (width)
     (let* ((look (part-look context kind props states :self))
-           (lines (code-lines props))
+           (lines (code-lines context props))
            (insets (frame-insets context look)))
       (values (+ (widest context look lines) (inset-width insets))
               (+ (* (length lines) (row-height kind context)) (inset-height insets)))))
@@ -181,7 +178,7 @@ corners, those at the top only with TOP."
     (multiple-value-bind (viewport width extent) (viewport kind props states rectangle context)
       (let* ((look (part-look context kind props states :self))
              (padding (look-padding context look))
-             (lines (code-lines props))
+             (lines (code-lines context props))
              (row (row-height kind context))
              (offset (row-offset states (fourth viewport) extent))
              (left (clamp (or (first (getf states :scroll)) 0)
@@ -191,27 +188,29 @@ corners, those at the top only with TOP."
            (list (frame-item context kind props states rectangle)
                  (make-item nil nil viewport
                             :look look :clip (inner-clip context look viewport)
-                            :content (loop for index from (max 0 (floor (- offset (first padding))
-                                                                        row))
-                                             below (length lines)
-                                           for top = (- (+ y (first padding) (* index row)) offset)
-                                           while (< top (+ y height))
-                                           collect `(:text
-                                                     ,(list (- (+ x (fourth padding)) left) top
-                                                            (max 0 (- (+ (max room width) 0)
-                                                                      (inset-width padding)))
-                                                            row)
-                                                     ,(nth index lines) ,look))))
+                            :content (let ((first (max 0 (floor (- offset (first padding)) row))))
+                                       (loop for index from first
+                                             for line in (nthcdr first lines)
+                                             for top = (- (+ y (first padding) (* index row)) offset)
+                                             while (< top (+ y height))
+                                             collect `(:text ,(list (- (+ x (fourth padding)) left) top
+                                                                    (max 0 (- (max room width) (inset-width padding)))
+                                                                    row)
+                                                             ,line ,look)))))
            (bar-items context viewport extent offset)
            (bar-items context viewport width left :direction :horizontal)))))))
 
 ;;; ---- keys and values ----
 
+(defun pair-key (pair)
+  (shown (car pair)))
+
+(defun pair-value (pair)
+  (shown (cdr pair)))
+
 (defun pair-columns (kind props states width context)
   "The widths of the keys and of the values."
-  (let* ((keys (or (widest context (part-look context kind props states :key)
-                           (loop for (key) in (getf props :pairs) collect (shown key)))
-                   0))
+  (let* ((keys (widest context (part-look context kind props states :key) (getf props :pairs) 'pair-key))
          (gap (look-metric context (part-look context kind props states :self) :column-gap)))
     (values keys (max 0 (- width keys gap)))))
 
@@ -221,9 +220,7 @@ corners, those at the top only with TOP."
            (pairs (getf props :pairs))
            (line (part-line context kind props states :value)))
       (values (+ (pair-columns kind props states 0 context) (look-metric context look :column-gap)
-                 (or (widest context (part-look context kind props states :value)
-                             (loop for (nil . value) in pairs collect (shown value)))
-                     0))
+                 (widest context (part-look context kind props states :value) pairs 'pair-value))
               (+ (* line (length pairs))
                  (* (look-metric context look :gap) (max 0 (1- (length pairs))))))))
   (:items (rectangle)
