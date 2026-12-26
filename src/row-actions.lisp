@@ -59,7 +59,7 @@
   (unless (equal keys (prop native :selected))
     (send backend native :select keys)))
 
-(defun row-off-p (backend native index)
+(defun row-barred-p (backend native index)
   "True when the row or option at INDEX is disabled or not mounted, and so not for taking."
   (let ((props (props-of backend native)))
     (and (member (native-kind native) '(:listbox :tree :combobox))

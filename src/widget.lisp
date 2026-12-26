@@ -91,14 +91,18 @@ others.")
 (defmethod draw-widget (kind props states rectangle context)
   (let* ((layer (getf states :layer))
          (items (arrange kind props states rectangle context))
-         (operations (paint-items context
-                                  (if layer
-                                      (remove layer items :key #'item-layer :test-not #'eq)
-                                      items))))
-    (if (and operations
-             (or (disabled-p props states) (getf states :busy) (getf props :busy)))
-        (faded (token context :disabled-opacity) operations)
-        operations)))
+         (off-p (or (disabled-p props states) (getf states :busy) (getf props :busy))))
+    (when (and (getf props :off-rows) (not off-p))
+      (dolist (item items)
+        (when (row-off-p props (item-part item) (item-index item))
+          (setf (item-opacity item) (token context :disabled-opacity)))))
+    (let ((operations (paint-items context
+                                   (if layer
+                                       (remove layer items :key #'item-layer :test-not #'eq)
+                                       items))))
+      (if (and operations off-p)
+          (faded (token context :disabled-opacity) operations)
+          operations))))
 
 ;;; ---- shared by the widgets ----
 

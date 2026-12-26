@@ -111,11 +111,13 @@ each part that is not one of a row."
     (:header (and (sort-direction props index) t))
     (:row (row-selected-p kind props index))))
 
+(defun row-off-p (props part index)
+  "True for a part of a row that is not enabled itself."
+  (and (member part '(:row :option :toggle)) (member index (getf props :off-rows)) t))
+
 (defun disabled-p (props states &optional part index)
   "True when the node or something above it is not enabled, or its row at INDEX is not."
-  (or (getf states :disabled)
-      (not (getf props :enabled t))
-      (and (member part '(:row :option :toggle)) (member index (getf props :off-rows)) t)))
+  (or (getf states :disabled) (not (getf props :enabled t)) (row-off-p props part index)))
 
 (defun theme-variant (kind props states part index variant)
   "The variant of the part; VARIANT is what its row in the table says."

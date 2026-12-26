@@ -111,7 +111,7 @@
                       (view native :option))
                      ((member (native-kind native) '(:listbox :tree))
                       (current-row backend native)))))
-    (and index (row-off-p backend native index))))
+    (and index (row-barred-p backend native index))))
 
 (defun standing-facts (backend)
   "What changes too often to be kept in the program: the focus, its cursor, and a grab."
@@ -137,7 +137,7 @@
     (let* ((native (hit-native hit)) (handle (native-handle native)))
       (list* (list :pointer gesture (hit-part hit) handle)
              (when (and (member (hit-part hit) '(:row :option :toggle))
-                        (row-off-p backend native (hit-index hit)))
+                        (row-barred-p backend native (hit-index hit)))
                (list (list :pointed-off handle)))))))
 
 (defun judge (backend facts)

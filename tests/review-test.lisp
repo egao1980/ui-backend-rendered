@@ -249,6 +249,13 @@
       (ok (equal (press run "Ctrl+a") `((,path :select ,keys))))
       (ok (equal (click run path :part :row :index 1) `((,path :select ,(list (first keys)))))))))
 
+(deftest-parametrize a-disabled-row-looks-disabled
+    ((kind rows) (:listbox '(:options ("A" "B"))) (:tree '(:items (("A" 1 nil) ("B" 1 nil)))))
+  (flet ((picture-with (&rest props)
+           (draw kind (append props rows) '() '(0 0 200 100))))
+    (ok (not (equal (picture-with) (picture-with :off-rows '(0)))))
+    (ok (not (equal (picture-with) (picture-with :enabled nil))))))
+
 (deftest a-secret-choice-is-not-marked
   (let* ((run (start (window-of (ui:select-input "se" '(("o" . "other") ("k" . "hunter2"))
                                                  :value "k" :a11y '(:secret t) :key "se")
