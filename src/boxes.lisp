@@ -404,9 +404,9 @@ that is too small these wishes give way, not the layout."
                       `((:constraint half (>= (layout:width ,key) (/ (layout:width :self) 2))
                          :strength (:strong 2))))))))
 
-(defun window-box (window plan open-menu)
-  "The box of a whole window: the menu bar, the content, and each float over both. OPEN-MENU
-is the menu whose list shows, or NIL."
+(defun window-box (window plan open-menus)
+  "The box of a whole window: the menu bar, the content, and each float over both.
+OPEN-MENUS are the menus whose lists show, the outermost first."
   (let* ((root (list (node-key plan window)))
          (children (flow-children window))
          (bar (find :menu-bar children :key #'native-kind))
@@ -426,9 +426,8 @@ is the menu whose list shows, or NIL."
           (setf (native-path float) path)
           (add (float-box (node-box (native-kind float) float plan path nil)
                           (not (eq (native-kind float) :popover)) padding))))
-      (when open-menu
-        (add (float-box (menu-list-box open-menu plan
-                                       (append (next) (list (menu-list-key open-menu))))
+      (dolist (menu open-menus)
+        (add (float-box (menu-list-box menu plan (append (next) (list (menu-list-key menu))))
                         nil 0))))
     (setf boxes (nreverse boxes))
     (let ((keys (layout:box-keys boxes)))

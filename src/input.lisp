@@ -1,0 +1,276 @@
+(in-package #:ui-backend-rendered)
+
+;;; From an event of the host to gestures, from a gesture to the rules, and from their
+;;; intent to an action. The raw events stay in this file.
+
+;;; ---- what an event is ----
+
+(deftype positive () '(real (0)))
+(deftype chord () '(and string (satisfies canvas:key-chord-p)))
+(deftype click-count () '(integer 1))
+(deftype button-name () '(member :left :middle :right))
+
+(defparameter +events+
+  '((:pointer-down (:x real) (:y real) (:button button-name)
+     &optional (:modifiers list) (:clicks click-count))
+    (:pointer-up (:x real) (:y real) (:button button-name)
+     &optional (:modifiers list) (:clicks click-count))
+    (:pointer-move (:x real) (:y real) &optional (:modifiers list))
+    (:pointer-leave)
+    (:wheel (:x real) (:y real) &optional (:dx real) (:dy real) (:modifiers list))
+    (:key (:chord chord) &optional (:action (member :press :repeat)))
+    (:text (:text string))
+    (:composition (:text string) &optional (:start (integer 0)) (:length (integer 0)))
+    (:window-focus &optional (:focused t))
+    (:resize (:width positive) (:height positive))
+    (:scale (:scale positive))
+    (:appearance (:appearance (member :light :dark)))
+    (:close))
+  "(NAME (KEY TYPE)… &optional (KEY TYPE)…).")
+
+(deftype event ()
+  "A list of a name of +EVENTS+ and its keys."
+  '(cons (satisfies event-name-p)))
+
+(defun event-name-p (name)
+  (and (assoc name +events+) t))
+
+(defun check-event (event)
+  "Signal a TYPE-ERROR unless EVENT is one, before anything is changed."
+  (flet ((refuse (datum type) (error 'type-error :datum datum :expected-type type)))
+    (unless (typep event 'event) (refuse event 'event))
+    (let ((keys (rest event)) (optional nil))
+      (unless (and (null (cdr (last keys))) (evenp (length keys))) (refuse event 'event))
+      (dolist (row (rest (assoc (first event) +events+)))
+        (if (eq row '&optional)
+            (setf optional t)
+            (destructuring-bind (key type) row
+              (let ((value (getf keys key event)))
+                (cond ((eq value event) (unless optional (refuse event 'event)))
+                      ((not (typep value type)) (refuse value type))))))))))
+
+;;; ---- intents ----
+
+(defun perform (backend intent hit)
+  "Do what the rules answered. True when there was something to do."
+  (when intent
+    (destructuring-bind (rank action handle) intent
+      (declare (ignore rank))
+      (act action backend (find-native backend handle) hit)
+      t)))
+
+(defun gesture (backend name hit)
+  "Judge the gesture NAME on HIT and perform it -> the intent, or NIL."
+  (let ((intent (judge backend (pointer-facts name hit))))
+    (perform backend intent hit)
+    intent))
+
+;;; ---- rest: the tooltip ----
+
+(defun tooltip-holder (native)
+  "NATIVE or the nearest above it that has a tooltip."
+  (loop for each = native then (native-parent each)
+        while each
+        unless (blank-p (prop each :tooltip)) return each))
+
+(defun hide-tooltip (backend)
+  "Hide the tooltip and expect none."
+  (let ((stage (backend-stage backend)))
+    (when (stage-rest-timer stage)
+      (ui:backend-cancel-scheduled backend (stage-rest-timer stage)))
+    (setf (stage-rest-timer stage) nil
+          (stage-tooltip stage) nil)))
+
+(defun expect-tooltip (backend holder)
+  "Show the tooltip of HOLDER when the pointer has rested for half a second."
+  (let ((stage (backend-stage backend)))
+    (hide-tooltip backend)
+    (when holder
+      (setf (stage-rest-timer stage)
+            (ui:backend-schedule backend 1/2
+                                 (lambda ()
+                                   (setf (stage-rest-timer stage) nil)
+                                   (when (mounted-p backend holder)
+                                     (setf (stage-tooltip stage) holder)
+                                     (settle backend))))))))
+
+;;; ---- the cursor ----
+
+(defun show-cursor (backend hit)
+  "Ask the rules for the cursor over HIT and tell the host when it is another."
+  (let* ((stage (backend-stage backend))
+         (shape (or (first (first (and hit (ask stage '(:cursor-shape ?s)
+                                                (pointer-facts :move hit)))))
+                    :default))
+         (shape (cond ((not (eq shape :resize)) shape)
+                      ((eq (prop (hit-native hit) :direction) :vertical) :resize-vertical)
+                      (t :resize-horizontal))))
+    (unless (eq shape (stage-cursor stage))
+      (setf (stage-cursor stage) shape)
+      (host-set-cursor (rendered-backend-host backend) shape))))
+
+;;; ---- one method for each event ----
+
+(defgeneric handle-event (name backend &key &allow-other-keys)
+  (:documentation "Do what the event NAME asks. SETTLE follows it."))
+
+(defmethod handle-event ((name (eql :pointer-down)) backend
+                         &key x y button modifiers (clicks 1))
+  (let* ((stage (backend-stage backend)) (hit (find-hit backend x y modifiers)))
+    (setf (stage-pointer stage) (list x y))
+    (hide-tooltip backend)
+    (case button
+      (:right (gesture backend :context hit))
+      (:left
+       (setf (stage-pressed stage) hit
+             (stage-clicking-p stage) (= clicks 1)
+             (stage-grab stage) nil)
+       (let ((intent (gesture backend :press hit)))
+         (if (member (second intent) '(:close-menu :close-list :close))
+             ;; it closed something and does nothing else
+             (setf (stage-pressed stage) nil)
+             (progn
+               (when (and hit (member (hit-native hit) (stage-order stage)))
+                 (set-focus backend (hit-native hit) nil))
+               (unless (stage-clicking-p stage)
+                 (gesture backend (if (= clicks 2) :double :triple) hit)))))))))
+
+(defmethod handle-event ((name (eql :pointer-up)) backend &key x y button modifiers
+                                                            &allow-other-keys)
+  (let* ((stage (backend-stage backend)) (pressed (stage-pressed stage)))
+    (setf (stage-pointer stage) (list x y))
+    (when (eq button :left)
+      (let ((hit (find-hit backend x y modifiers))
+            (held (stage-grab stage)) (dragged (stage-dragging stage)))
+        (cond (held)
+              (dragged (gesture backend :drop hit))
+              ((and pressed (stage-clicking-p stage) (same-hit-p hit pressed))
+               (gesture backend :click hit)))
+        (setf (stage-pressed stage) nil
+              (stage-grab stage) nil
+              (stage-dragging stage) nil)))))
+
+(defun drag-source (native)
+  "NATIVE or the nearest above it that can be dragged."
+  (loop for each = native then (native-parent each)
+        while each
+        when (prop each :drag) return each))
+
+(defmethod handle-event ((name (eql :pointer-move)) backend &key x y modifiers)
+  (let* ((stage (backend-stage backend)) (pressed (stage-pressed stage)))
+    (setf (stage-pointer stage) (list x y))
+    (if (stage-grab stage)
+        (funcall (grab-function (stage-grab stage)) x y)
+        (let ((hit (find-hit backend x y modifiers)))
+          ;; a press that leaves its node drags what it is in
+          (when (and pressed (stage-clicking-p stage) (null (stage-dragging stage))
+                     (drag-source (hit-native pressed))
+                     (not (and hit (eq (hit-native hit) (hit-native pressed)))))
+            (let ((intent (gesture backend :drag pressed)))
+              (when (eq (second intent) :drag)
+                (setf (stage-dragging stage) (find-native backend (third intent))))))
+          (unless (same-hit-p hit (stage-hover stage))
+            (let ((holder (and hit (tooltip-holder (hit-native hit))))
+                  (before (and (stage-hover stage)
+                               (tooltip-holder (hit-native (stage-hover stage))))))
+              (setf (stage-hover stage) hit)
+              (unless (eq holder before) (expect-tooltip backend holder))
+              (show-cursor backend hit)
+              (unless (stage-dragging stage) (gesture backend :move hit))))))))
+
+(defmethod handle-event ((name (eql :pointer-leave)) backend &key)
+  (let ((stage (backend-stage backend)))
+    (hide-tooltip backend)
+    (setf (stage-pointer stage) nil)
+    (unless (stage-grab stage)
+      (setf (stage-hover stage) nil)
+      (show-cursor backend nil))))
+
+(defmethod handle-event ((name (eql :wheel)) backend &key x y (dx 0) (dy 0) modifiers)
+  (hide-tooltip backend)
+  (let ((*wheel* (list dx dy)))
+    (gesture backend :wheel (find-hit backend x y modifiers))))
+
+(defmethod handle-event ((name (eql :key)) backend &key chord &allow-other-keys)
+  (hide-tooltip backend)
+  (let ((*chord* (canvas:key-chord-p chord)))
+    (perform backend (judge backend (key-facts *chord*)) nil)))
+
+(defmethod handle-event ((name (eql :text)) backend &key &allow-other-keys)
+  nil)
+
+(defmethod handle-event ((name (eql :composition)) backend &rest event
+                         &key &allow-other-keys)
+  (setf (stage-composition (backend-stage backend)) (copy-list event)))
+
+(defmethod handle-event ((name (eql :window-focus)) backend &key focused)
+  (let ((stage (backend-stage backend)))
+    (unless focused
+      (hide-tooltip backend)
+      (setf (stage-pressed stage) nil (stage-grab stage) nil (stage-dragging stage) nil))
+    (when (stage-window stage)
+      (send backend (stage-window stage) :focus (and focused t)))))
+
+(defmethod handle-event ((name (eql :resize)) backend &key width height)
+  (let* ((stage (backend-stage backend)) (window (stage-window stage)))
+    (unless (and window (equal (list width height) (cddr (native-rectangle window))))
+      (setf (slot-value backend 'width) width
+            (slot-value backend 'height) height
+            (stage-stale-p stage) t)
+      (queue-facts backend)
+      (when window (send backend window :resize width height)))))
+
+(defmethod handle-event ((name (eql :scale)) backend &key scale)
+  (unless (= scale (rendered-backend-scale backend))
+    (setf (slot-value backend 'scale) scale)
+    (renew-context backend)
+    (queue-facts backend)))
+
+(defmethod handle-event ((name (eql :appearance)) backend &key appearance)
+  (setf (slot-value backend 'scheme) appearance)
+  (unless (own-theme-p backend)
+    (setf (slot-value backend 'theme) (host-theme (rendered-backend-host backend))))
+  (renew-context backend)
+  (queue-facts backend))
+
+(defmethod handle-event ((name (eql :close)) backend &key)
+  (let ((window (stage-window (backend-stage backend))))
+    (when window (send backend window :close))))
+
+;;; ---- the entrance ----
+
+(defun rendered-input (run event)
+  "Take one event of the host, a list as the contract's table \"Input\" has it -> the events
+the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
+  (ui:check-ui-thread run 'rendered-input)
+  (check-event event)
+  (let ((backend (run-backend run)) (*taken* '()))
+    (apply #'handle-event (first event) backend (rest event))
+    (settle backend)
+    (reverse *taken*)))
+
+(defun event-facts (backend event)
+  "What the rules would be told of EVENT, and the native it is about, two values."
+  (destructuring-bind (name &key x y button modifiers chord (clicks 1) &allow-other-keys) event
+    (flet ((at (gesture)
+             (let ((hit (find-hit backend x y modifiers)))
+               (values (pointer-facts gesture hit) (and hit (hit-native hit))))))
+      (case name
+        (:key (values (key-facts (canvas:key-chord-p chord))
+                      (stage-focus (backend-stage backend))))
+        (:pointer-down (cond ((eq button :right) (at :context))
+                             ((eq button :middle) nil)
+                             (t (at (case clicks (1 :press) (2 :double) (t :triple))))))
+        (:pointer-up (when (eq button :left) (at :click)))
+        (:pointer-move (at :move))
+        (:wheel (at :wheel))))))
+
+(defun rendered-explain (run event)
+  "What EVENT would do and why, and nothing is done: a plist of :INTENT (RANK ACTION
+KEY-PATH) and :PROOF, or with no intent of :BLOCKED, rows (REASON PROOF) for the reasons :OFF,
+:HIDDEN and :MODAL that hold of the target. The app is the key path NIL."
+  (ui:check-ui-thread run 'rendered-explain)
+  (check-event event)
+  (let ((backend (run-backend run)))
+    (multiple-value-bind (facts target) (event-facts backend event)
+      (reasons backend facts (judge backend facts) target))))

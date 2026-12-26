@@ -47,6 +47,7 @@ the same have the same picture."
                     (at :row (view native :row))))
         ((:listbox :tree) (at :row (view native :row)))
         (:alert (at :button (or (view native :button) 0)))
+        (:file-chooser (if (view native :button) (list (view native :button) nil) t))
         (t t)))))
 
 (defun value-index (props)
@@ -54,11 +55,19 @@ the same have the same picture."
   (and (getf props :value)
        (position (getf props :value) (getf props :options) :key #'option-key :test #'equal)))
 
+(defun text-ends (backend native)
+  "The anchor and the caret of a text field, two indices of its text."
+  (let* ((length (length (field-text (native-kind native)
+                                     (widget-props (backend-run backend) native)
+                                     (native-view native))))
+         (caret (min length (or (view native :caret) 0))))
+    (values (min length (or (view native :anchor) caret)) caret)))
+
 (defun text-states (backend native)
   "The caret and the selection of the focused text field."
   (when (and (eq native (stage-focus (backend-stage backend)))
              (member (native-kind native) +text-kinds+))
-    (let* ((caret (or (view native :caret) 0)) (anchor (or (view native :anchor) caret)))
+    (multiple-value-bind (anchor caret) (text-ends backend native)
       (list* :caret caret
              (when (/= anchor caret)
                (list :selection (cons (min anchor caret) (max anchor caret))))))))
@@ -71,11 +80,10 @@ the same have the same picture."
 
 (defun list-states (backend native window)
   "The open list of a select or a menu."
-  (let ((stage (backend-stage backend)))
-    (cond ((eq native (stage-open-list stage))
-           (list :open (list-side backend native window) :option (view native :option)))
-          ((eq native (stage-open-menu stage))
-           (list :list (stage-menu-list stage))))))
+  (cond ((eq native (stage-open-list (backend-stage backend)))
+         (list :open (list-side backend native window) :option (view native :option)))
+        ((native-list native)
+         (list :list (native-list native)))))
 
 (defun list-side (backend native window)
   "T, or :ABOVE when the options of NATIVE have room only above it."
@@ -93,9 +101,9 @@ the same have the same picture."
 (defun native-states (backend native)
   "The states NATIVE is drawn with."
   (let* ((stage (backend-stage backend)) (window (native-rectangle (stage-window stage))))
-    (flet ((state (name what)
-             (when (eq (first what) native)
-               (list name (state-of-part (second what) (third what))))))
+    (flet ((state (name hit)
+             (when (and hit (eq (hit-native hit) native))
+               (list name (state-of-part (hit-part hit) (hit-index hit))))))
       (append (native-given native)
               (state :hover (stage-hover stage))
               (state :pressed (stage-pressed stage))
@@ -208,9 +216,9 @@ the open menu, the tooltip."
             (add-float float :shade whole)
             (add float)
             (add-list float)))
-        (let ((menu (stage-open-menu stage)))
-          (when (and menu (stage-menu-list stage))
-            (add-float menu :float (or (native-rectangle menu) (stage-menu-list stage)))
+        (dolist (menu (open-menus stage))
+          (when (native-list menu)
+            (add-float menu :float (or (native-rectangle menu) (native-list menu)))
             (dolist (item (flow-children menu)) (add item))))
         (let ((native (stage-tooltip stage)))
           (when (and native (native-rectangle native))
@@ -321,8 +329,3 @@ same; a shade and a tooltip are a shape or two."
                        (within-p (entry-ink entry) (entry-clip entry)))
                    operations
                    (clipped (entry-clip entry) 0 operations))))
-
-(defun settle (backend)
-  "Bring everything that follows from the tree and the user's state up to date."
-  (arrange-window backend)
-  (repaint backend))

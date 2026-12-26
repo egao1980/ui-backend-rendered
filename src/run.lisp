@@ -43,15 +43,16 @@ solved, :PROGRAMS runs of the rule program."
   "(X Y WIDTH HEIGHT) in the window of a node or of its PART, scrolling applied, not clipped;
 NIL when it is not shown."
   (ui:check-ui-thread run 'rendered-rectangle)
-  (let* ((backend (run-backend run)) (native (native-at run key-path)))
-    (cond ((null native) nil)
-          ((and (eq part :list) (eq native (stage-open-menu (backend-stage backend))))
-           (copy-list (stage-menu-list (backend-stage backend))))
-          ((null (native-rectangle native)) nil)
-          ((eq part :self) (copy-list (native-rectangle native)))
-          (t (copy-list (third (find-if (lambda (row)
-                                          (and (eq (first row) part) (equal (second row) index)))
-                                        (native-parts backend native))))))))
+  (let ((backend (run-backend run)) (native (native-at run key-path)))
+    (copy-list
+     (cond ((null native) nil)
+           ;; a context menu has a list and no title
+           ((and (eq part :list) (native-list native)))
+           ((null (native-rectangle native)) nil)
+           ((eq part :self) (native-rectangle native))
+           (t (third (find-if (lambda (row)
+                                (and (eq (first row) part) (equal (second row) index)))
+                              (native-parts backend native))))))))
 
 (defun native-parts (backend native)
   (widget-parts (native-kind native) (widget-props (backend-run backend) native)
@@ -75,6 +76,49 @@ the path of the container."
   (ui:check-ui-thread run 'rendered-layout-report)
   (let ((tree (stage-tree (backend-stage (run-backend run)))))
     (and tree (layout:layout-tree-report tree))))
+
+(defun rendered-node-at (run x y)
+  "The key path of the deepest node at the point X, Y of the window, or NIL."
+  (ui:check-ui-thread run 'rendered-node-at)
+  (check-type x real)
+  (check-type y real)
+  (let ((hit (find-hit (run-backend run) x y)))
+    (and hit (path-of run (hit-native hit)))))
+
+(defun rendered-surface (run)
+  "The key path of the surface on top: the window, a modal one over it, or an open menu."
+  (ui:check-ui-thread run 'rendered-surface)
+  (path-of run (stage-top (backend-stage (run-backend run)))))
+
+(defun rendered-focus (run)
+  "The key path of the node that has the focus, or NIL."
+  (ui:check-ui-thread run 'rendered-focus)
+  (path-of run (stage-focus (backend-stage (run-backend run)))))
+
+(defun rendered-focus-order (run)
+  "The key paths of the nodes Tab goes through, in its order."
+  (ui:check-ui-thread run 'rendered-focus-order)
+  (loop for native in (stage-order (backend-stage (run-backend run)))
+        collect (path-of run native)))
+
+(defun rendered-hover (run)
+  "The key path of the node under the pointer, or NIL."
+  (ui:check-ui-thread run 'rendered-hover)
+  (let ((hit (stage-hover (backend-stage (run-backend run)))))
+    (and hit (path-of run (hit-native hit)))))
+
+(defun rendered-cursor (run)
+  "The pointer's shape: :DEFAULT :POINTER :TEXT :RESIZE-HORIZONTAL or :RESIZE-VERTICAL."
+  (ui:check-ui-thread run 'rendered-cursor)
+  (stage-cursor (backend-stage (run-backend run))))
+
+(defun rendered-text-selection (run key-path)
+  "(ANCHOR . CARET) of the text field at KEY-PATH, indices of its text; equal when nothing is
+selected. NIL when no text field is there."
+  (ui:check-ui-thread run 'rendered-text-selection)
+  (let ((native (native-at run key-path)))
+    (when (and native (member (native-kind native) +text-kinds+))
+      (multiple-value-call #'cons (text-ends (run-backend run) native)))))
 
 (defun rendered-snapshot (run)
   "The native tree, (CLASS KEY PROPS CHILDREN) for each root, in the shape of the headless

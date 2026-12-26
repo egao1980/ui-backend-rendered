@@ -1,0 +1,153 @@
+(in-package #:ui-backend-rendered)
+
+;;; What holds the pointer, what scrolls, what is dropped.
+
+(defun grab-pointer (backend hit function)
+  (setf (stage-grab (backend-stage backend))
+        (make-grab (hit-native hit) (hit-part hit) function)))
+
+(defun part-rectangle (backend native part)
+  (third (assoc part (native-parts backend native))))
+
+;;; ---- grabs ----
+
+(defun grab-slider (backend native hit)
+  "The thumb follows the pointer; a press beside it brings it there first."
+  (destructuring-bind (left top width height) (control-of backend native)
+    (declare (ignore top height))
+    (let* ((thumb (part-rectangle backend native :thumb))
+           (half (/ (third thumb) 2))
+           (free (- width (third thumb)))
+           ;; where in the thumb it is held
+           (inside (if (eq (hit-part hit) :thumb) (- (hit-x hit) (first thumb) half) 0)))
+      (flet ((follow (x)
+               (when (plusp free)
+                 (change backend native
+                         (slider-value (props-of backend native)
+                                       (clamp (/ (- x inside left half) free) 0 1))))))
+        (unless (eq (hit-part hit) :thumb) (follow (hit-x hit)))
+        (grab-pointer backend hit (lambda (x y) (declare (ignore y)) (follow x)))))))
+
+(defun grab-divider (backend native hit)
+  (multiple-value-bind (first divider second)
+      (split-parts :split (props-of backend native) '() (native-rectangle native)
+                   (backend-context backend))
+    (declare (ignore divider))
+    (let* ((across (not (eq (prop native :direction) :vertical)))
+           (room (if across
+                     (+ (third first) (third second))
+                     (+ (fourth first) (fourth second))))
+           (start (split-position (props-of backend native))))
+      (grab-pointer backend hit
+                    (lambda (x y)
+                      (when (plusp room)
+                        (let ((moved (if across (- x (hit-x hit)) (- y (hit-y hit)))))
+                          (set-position backend native
+                                        (floor (+ start (* 100 (/ moved room)) 1/2))))))))))
+
+(defun bar-across-p (rectangle)
+  (> (third rectangle) (fourth rectangle)))
+
+(defun grab-thumb (backend native hit)
+  (let* ((track (part-rectangle backend native :track))
+         (thumb (part-rectangle backend native :scroll-thumb))
+         (across (bar-across-p track)))
+    (flet ((start-of (rectangle) (if across (first rectangle) (second rectangle)))
+           (length-of (rectangle) (if across (third rectangle) (fourth rectangle))))
+      (let ((inside (- (if across (hit-x hit) (hit-y hit)) (start-of thumb)))
+            (context (backend-context backend)))
+        (grab-pointer
+         backend hit
+         (lambda (x y)
+           (let ((at (thumb-offset context (length-of track)
+                                   (if across
+                                       (first (native-extent native))
+                                       (second (native-extent native)))
+                                   (- (if across x y) inside (start-of track)))))
+             (destructuring-bind (from-x from-y) (offset native)
+               (if across
+                   (set-offset backend native at from-y)
+                   (set-offset backend native from-x at))))))))))
+
+(define-action (:grab) (backend native hit)
+  (cond ((eq (hit-part hit) :scroll-thumb) (grab-thumb backend native hit))
+        ((eq (native-kind native) :slider) (grab-slider backend native hit))
+        ((eq (native-kind native) :split) (grab-divider backend native hit))))
+
+;;; ---- scrolling ----
+
+(defun scroll-by (backend native dx dy)
+  (destructuring-bind (x y) (offset native)
+    (set-offset backend native (+ x dx) (+ y dy))))
+
+(defun scroll-line (backend)
+  (let ((context (backend-context backend)))
+    (line-height context (look context :text))))
+
+(defun scroll-page (backend native)
+  "A page: the viewport less a line, so that a line stays in view."
+  (max 0 (- (fourth (native-viewport native)) (scroll-line backend))))
+
+(define-action (:scroll-line-down :scroll-line-up :scroll-page-down :scroll-page-up
+                :scroll-first :scroll-last)
+    (backend native hit)
+  (scroll-by backend native 0
+             (ecase action
+               (:scroll-line-down (scroll-line backend))
+               (:scroll-line-up (- (scroll-line backend)))
+               (:scroll-page-down (scroll-page backend native))
+               (:scroll-page-up (- (scroll-page backend native)))
+               (:scroll-first (- (second (offset native))))
+               (:scroll-last (second (native-extent native))))))
+
+(defvar *wheel* '(0 0)
+  "How far the wheel event being handled goes.")
+
+(define-action (:scroll-wheel) (backend native hit)
+  (scroll-by backend native (first *wheel*) (second *wheel*)))
+
+(define-action (:page-track) (backend native hit)
+  (let* ((thumb (part-rectangle backend native :scroll-thumb))
+         (across (bar-across-p (part-rectangle backend native :track)))
+         (page (if across
+                   (max 0 (- (third (native-viewport native)) (scroll-line backend)))
+                   (scroll-page backend native)))
+         (step (if (if across (< (hit-x hit) (first thumb)) (< (hit-y hit) (second thumb)))
+                   (- page)
+                   page)))
+    (if across
+        (scroll-by backend native step 0)
+        (scroll-by backend native 0 step))))
+
+;;; ---- drops ----
+
+(defun drop-place (backend target hit)
+  "Where in TARGET the point is: a position and the key of the child it is about, or :ON and
+NIL for TARGET itself. The outer quarters of a child are before and after it."
+  (let* ((child (if (eq (hit-part hit) :row)
+                    (nth (hit-index hit) (row-natives target))
+                    (loop for each = (hit-native hit) then (native-parent each)
+                          while each
+                          when (eq (native-parent each) target) return each)))
+         (rectangle (if (eq (hit-part hit) :row)
+                        (third (find-if (lambda (row)
+                                          (and (eq (first row) :row)
+                                               (eql (second row) (hit-index hit))))
+                                        (native-parts backend target)))
+                        (and child (native-rectangle child)))))
+    (if (and child rectangle)
+        (let* ((across (eq (prop target :direction) :horizontal))
+               (at (if across
+                       (- (hit-x hit) (first rectangle))
+                       (- (hit-y hit) (second rectangle))))
+               (size (if across (third rectangle) (fourth rectangle))))
+          (values (cond ((< at (/ size 4)) :before)
+                        ((> at (* size 3/4)) :after)
+                        (t :on))
+                  (ui:ui-handle-key (backend-run backend) (native-handle child))))
+        (values :on nil))))
+
+(define-action (:drop) (backend native hit)
+  (let ((source (stage-dragging (backend-stage backend))))
+    (multiple-value-bind (position key) (drop-place backend native hit)
+      (send backend native :drop (prop source :drag) position key))))

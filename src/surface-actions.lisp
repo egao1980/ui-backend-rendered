@@ -1,0 +1,109 @@
+(in-package #:ui-backend-rendered)
+
+;;; What opens over the window and what closes it, the focus and the windows by keys, and
+;;; the chords the program asked for.
+
+;;; ---- menus ----
+
+(defun set-open-menu (backend menu &optional anchor)
+  "Show the list of MENU, NIL for none, and those of the menus it is in."
+  (let ((stage (backend-stage backend)))
+    (setf (stage-open-menu stage) menu
+          (stage-menu-anchor stage) (or anchor (and menu (ancestor menu '(:menu))
+                                                    (stage-menu-anchor stage)))
+          (stage-stale-p stage) t)))
+
+(defun close-menus (backend)
+  (when (stage-open-menu (backend-stage backend))
+    (set-open-menu backend nil)))
+
+(defun bar-menus (native)
+  "The menus one can open in the bar NATIVE, a menu or the window's bar, is in or is."
+  (let ((bar (if (eq (native-kind native) :menu-bar) native (ancestor native '(:menu-bar)))))
+    (when bar
+      (remove-if-not (lambda (child)
+                       (and (eq (native-kind child) :menu) (native-enabled-p child)
+                            (native-visible-p child)))
+                     (native-children bar)))))
+
+(define-action (:open-menu) (backend native hit)
+  (set-open-menu backend native))
+
+(define-action (:close-menu) (backend native hit)
+  ;; a press outside closes all of them, Escape the innermost
+  (set-open-menu backend (if hit nil (ancestor native '(:menu)))))
+
+(define-action (:menu-bar) (backend native hit)
+  (let* ((window (stage-window (backend-stage backend)))
+         (bar (and window (find :menu-bar (flow-children window) :key #'native-kind)))
+         (menu (and bar (first (bar-menus bar)))))
+    (when menu (set-open-menu backend menu))))
+
+(define-action (:menu-next :menu-previous) (backend native hit)
+  (let* ((menus (bar-menus native))
+         (outermost (first (open-menus (backend-stage backend))))
+         (at (position outermost menus)))
+    (when at
+      (set-open-menu backend (nth (mod (+ at (if (eq action :menu-next) 1 -1)) (length menus))
+                                  menus)))))
+
+(define-action (:context-menu) (backend native hit)
+  (let ((menu (menu-of backend native)))
+    (when (and menu (native-enabled-p menu))
+      (set-open-menu backend menu native)
+      (send backend menu :open (key-path (backend-run backend) native)))))
+
+;;; ---- dialogs, alerts, choosers ----
+
+(define-action (:close :cancel) (backend native hit)
+  (send backend native action))
+
+(define-action (:dismiss) (backend native hit)
+  (let ((index (if hit (hit-index hit) (or (view native :button) 0))))
+    (if (prop native :buttons)
+        (send backend native :button (car (nth index (prop native :buttons))))
+        (send backend native :close))))
+
+(define-action (:choose) (backend native hit)
+  (let ((path (text-of backend native)))
+    (cond ((and (null hit) (eq (view native :button) :cancel))
+           (send backend native :cancel))
+          ((not (blank-p path))
+           (send backend native :choose (list path))))))
+
+(define-action (:button-next :button-previous) (backend native hit)
+  (let ((step (if (eq action :button-next) 1 -1)))
+    (setf (view native :button)
+          (if (eq (native-kind native) :alert)
+              (mod (+ (or (view native :button) 0) step)
+                   (length (alert-buttons (props-of backend native))))
+              ;; the path, then the buttons
+              (let ((places '(nil :cancel :choose)))
+                (nth (mod (+ (position (view native :button) places) step) (length places))
+                     places))))))
+
+;;; ---- the focus and the windows ----
+
+(define-action (:focus-next) (backend native hit) (move-focus backend 1))
+(define-action (:focus-previous) (backend native hit) (move-focus backend -1))
+
+(define-action (:window-next :window-previous) (backend native hit)
+  (let* ((stage (backend-stage backend))
+         (windows (shown-windows stage)))
+    (when (rest windows)
+      (setf (stage-window stage)
+            (nth (mod (+ (position (stage-window stage) windows)
+                         (if (eq action :window-next) 1 -1))
+                      (length windows))
+                 windows)
+            (stage-stale-p stage) t))))
+
+;;; ---- chords the program asked for ----
+
+(defvar *chord* nil
+  "The chord of the key event being handled.")
+
+(define-action (:shortcut) (backend native hit)
+  (loop for (kind chord message) in (stage-subscriptions (backend-stage backend))
+        when (and (eq kind :shortcut) (equal (canvas:key-chord-p chord) *chord*))
+          do (ui:ui-send message (backend-run backend))))

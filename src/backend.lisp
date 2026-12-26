@@ -21,21 +21,48 @@
    ;; the picture
    (entries :initform '() :accessor stage-entries :documentation "Back to front.")
    (damage :initform '() :accessor stage-damage)
-   ;; what the user does
+   ;; the rules
+   (program :initarg :program :reader stage-program)
+   (facts :initform (make-hash-table :test 'equal) :accessor stage-facts
+          :documentation "The facts of the tree PROGRAM knows.")
+   (top :initform nil :accessor stage-top :documentation "The surface on top.")
+   (surfaces :initform '() :accessor stage-surfaces)
+   (order :initform '() :accessor stage-order :documentation "What the focus can reach.")
+   ;; the focus
    (focus :initform nil :accessor stage-focus)
    (focus-shown :initform nil :accessor stage-focus-shown-p
                 :documentation "True when the focus came by a key or an agent.")
-   (hover :initform nil :accessor stage-hover :documentation "(NATIVE PART INDEX) or NIL.")
-   (pressed :initform nil :accessor stage-pressed :documentation "The same.")
-   (open-menu :initform nil :accessor stage-open-menu)
+   (reveal :initform nil :accessor stage-reveal-p
+           :documentation "True when the focus moved and may be out of view.")
+   (top-before :initform nil :accessor stage-top-before
+               :documentation "The surface whose focus FOCUS is.")
+   (returns :initform '() :accessor stage-returns
+            :documentation "(SURFACE . FOCUS) for those that will have it back.")
+   (caret-place :initform nil :accessor stage-caret-place
+                :documentation "Where the host was told the caret is.")
+   ;; the pointer
+   (pointer :initform nil :accessor stage-pointer :documentation "(X Y), or NIL outside.")
+   (hover :initform nil :accessor stage-hover :documentation "The HIT under it, or NIL.")
+   (pressed :initform nil :accessor stage-pressed
+            :documentation "The HIT of the button that is down, or NIL.")
+   (clicking :initform nil :accessor stage-clicking-p
+             :documentation "True when the release may be a click.")
+   (dragging :initform nil :accessor stage-dragging
+             :documentation "The native that is dragged, or NIL.")
+   (grab :initform nil :accessor stage-grab :documentation "The GRAB that has the pointer.")
+   (cursor :initform :default :accessor stage-cursor)
+   ;; what is open
+   (open-menu :initform nil :accessor stage-open-menu :documentation "The innermost.")
    (menu-anchor :initform nil :accessor stage-menu-anchor
                 :documentation "The native a context menu was opened on, or NIL.")
-   (menu-list :initform nil :accessor stage-menu-list
-              :documentation "The rectangle of the open menu's list, or NIL.")
    (open-list :initform nil :accessor stage-open-list
               :documentation "The select or combobox whose options show.")
    (tooltip :initform nil :accessor stage-tooltip
             :documentation "The native whose tooltip shows, or NIL.")
+   (rest-timer :initform nil :accessor stage-rest-timer
+               :documentation "The timer that will show one.")
+   (composition :initform nil :accessor stage-composition
+                :documentation "The last :COMPOSITION event, for the slice that edits.")
    ;; time
    (now :initform 0 :accessor stage-now)
    (timers :initform '() :accessor stage-timers :documentation "The first due first."))
@@ -62,16 +89,16 @@
    (images :initarg :images :initform nil :reader backend-images)
    (own-theme :reader own-theme-p
               :documentation "True when the theme was given and is not the host's.")
-   (program :accessor backend-program :documentation "The rules, made into a program.")
+   (program :accessor backend-program
+            :documentation "The rules as a program with no facts; each run has a copy.")
    (context :accessor backend-context :documentation "The DRAW-CONTEXT of all of these.")
    (run :initform nil :accessor backend-run)
-   (stage :initform (make-instance 'stage) :accessor backend-stage))
+   (stage :accessor backend-stage))
   (:documentation "A backend that turns a run into a draw list and input into events. A
 native system subclasses it and gives it a host."))
 
 (defmethod initialize-instance :after ((backend rendered-backend) &key)
-  (with-slots (host measurer theme scheme scale width height rules clock images own-theme)
-      backend
+  (with-slots (host measurer theme scheme scale width height rules clock own-theme) backend
     (setf own-theme (and theme t))
     (unless host (setf host (make-instance 'rendered-host)))
     (check-type host rendered-host)
@@ -85,10 +112,11 @@ native system subclasses it and gives it a host."))
     (check-type height (or null (real (0))))
     (check-type rules list)
     (check-type clock (member :real :virtual)))
-  ;; checks the theme, scheme, scale, measurer and images
-  (renew-context backend)
   (setf (backend-program backend)
-        (logic:make-program :rules (rendered-backend-rules backend))))
+        (logic:make-program :rules (rendered-backend-rules backend)))
+  (new-stage backend)
+  ;; checks the theme, scheme, scale, measurer and images
+  (renew-context backend))
 
 (defun make-rendered-backend (&rest options &key host measurer theme scheme scale width height
                                               rules clock images)
@@ -100,6 +128,11 @@ asset name to a source CANVAS:DRAW-IMAGE takes, or NIL. A wrong value is a TYPE-
 rule is logic-protocol's error with its restart."
   (declare (ignore host measurer theme scheme scale width height rules clock images))
   (apply #'make-instance 'rendered-backend options))
+
+(defun new-stage (backend)
+  "Nothing is shown and nothing was done yet."
+  (setf (backend-stage backend)
+        (make-instance 'stage :program (logic:copy-program (backend-program backend)))))
 
 (defun renew-context (backend)
   "Draw with BACKEND's theme, scheme and scale from now on."
@@ -117,6 +150,9 @@ rule is logic-protocol's error with its restart."
 (defun find-native (backend handle)
   (gethash handle (stage-natives (backend-stage backend))))
 
+(defun mounted-p (backend native)
+  (eq (find-native backend (native-handle native)) native))
+
 ;;; ---- what it can do ----
 
 (defmethod ui:backend-supports-p ((backend rendered-backend) class)
@@ -132,8 +168,8 @@ rule is logic-protocol's error with its restart."
 ;;; ---- a run ----
 
 (defmethod ui:backend-start ((backend rendered-backend) run)
-  (setf (backend-run backend) run
-        (backend-stage backend) (make-instance 'stage))
+  (setf (backend-run backend) run)
+  (new-stage backend)
   backend)
 
 (defmethod ui:backend-run-loop ((backend rendered-backend) run)
@@ -230,6 +266,30 @@ rule is logic-protocol's error with its restart."
 
 (defmethod ui:backend-clipboard-write ((backend rendered-backend) text)
   (setf (host-clipboard-text (rendered-backend-host backend)) text))
+
+(defmethod ui:backend-view-restoration ((backend rendered-backend) run view record)
+  (when (eq view :display)
+    (loop for (path . state) in record
+          for native = (native-at run path)
+          for offset = (getf state :scroll)
+          when (and native offset)
+            do (setf (view native :scroll) (copy-list offset)))
+    (settle backend)))
+
+(defmethod ui:backend-perform ((backend rendered-backend) handle action payload)
+  ;; as a user's event: the native has the value first, then the program hears of it
+  (let ((native (find-native backend handle)))
+    (take-value backend native action payload)
+    (when (and (eq action :click) (eq (native-kind native) :menu-item))
+      (close-menus backend))
+    (multiple-value-prog1 (call-next-method)
+      (settle backend))))
+
+(defmethod ui:backend-focus ((backend rendered-backend) handle)
+  (let ((native (find-native backend handle)))
+    (when (member native (stage-order (backend-stage backend)))
+      (set-focus backend native t)
+      (settle backend))))
 
 ;;; ---- time ----
 

@@ -50,7 +50,7 @@ at the width it has now. A text that is as large as the one before is no new lay
 (defun make-window-box (backend window height)
   (let ((room (when (realp height) (max 0 (- height (bar-height backend window))))))
     (window-box window (make-plan backend (backend-context backend) room)
-                (stage-open-menu (backend-stage backend)))))
+                (open-menus (backend-stage backend)))))
 
 (defun update-tree (tree)
   "Lay TREE out. When it has no solution its last rectangles stay and it keeps the report."
@@ -139,6 +139,12 @@ at the width it has now. A text that is as large as the one before is no new lay
             collect (clamp at 0 (offset-limit size extent)))
       (offset native)))
 
+(defun note-offset (backend native)
+  "Report the offset of NATIVE, for a view that takes this one's place."
+  (let ((run (backend-run backend)))
+    (ui:ui-report-restoration run :display
+                              (list (list (key-path run native) :scroll (offset native))))))
+
 (defun hold-offsets (backend)
   "Hold every offset. True when one changed."
   (let ((changed nil))
@@ -146,7 +152,8 @@ at the width it has now. A text that is as large as the one before is no new lay
           do (when (view native :scroll)
                (let ((held (held-offset native)))
                  (unless (equal held (offset native))
-                   (setf (view native :scroll) held changed t)))))
+                   (setf (view native :scroll) held changed t)
+                   (note-offset backend native)))))
     changed))
 
 ;;; ---- places ----
@@ -218,50 +225,53 @@ when there is room only there, and inside the rectangle WINDOW."
               (place-in-the-middle (cddr found) window context))
         (place backend native x y)))))
 
-(defun menu-list-rectangle (backend menu window)
-  "Where the open list of MENU stands: under its title, or under what a context menu was
-opened on. The second value is how far it is from the corner, (DX DY)."
+(defun place-menu-list (backend menu window)
+  "Lay the open list of MENU under its title, or under what a context menu was opened on;
+that of a menu in a list beside its line."
   (let* ((stage (backend-stage backend))
-         (path (menu-list-path backend menu))
+         (path (menu-list-path menu))
          (found (and path (layout:layout-tree-rectangle (stage-tree stage) path)))
-         (anchor (native-rectangle (or (stage-menu-anchor stage) menu))))
+         (outer (ancestor menu '(:menu)))
+         (anchor (native-rectangle (or (and (null outer) (stage-menu-anchor stage)) menu))))
     (when (and found anchor)
+      (when outer
+        (setf anchor (list (+ (first anchor) (third anchor)) (second anchor) 0 0)))
       (multiple-value-bind (x y)
           (place-under anchor (cddr found) window 0 (backend-context backend))
-        (values (list* x y (cddr found)) (list x y))))))
+        (setf (native-list menu) (list* x y (cddr found)))
+        (dolist (item (flow-children menu))
+          (place backend item x y))))))
 
-(defun menu-list-path (backend menu)
+(defun menu-list-path (menu)
   "The path of the box of MENU's open list: the parent of its first item's."
-  (declare (ignore backend))
   (let ((item (first (flow-children menu))))
     (when item (butlast (native-path item)))))
 
 (defun place-all (backend window)
   "Every native of WINDOW gets its place; what does not show has none."
-  (let* ((stage (backend-stage backend)) (menu (stage-open-menu stage)))
+  (let ((stage (backend-stage backend)))
     (loop for native being the hash-values of (stage-natives stage)
           do (setf (native-rectangle native) nil
                    (native-viewport native) nil
-                   (native-extent native) nil))
+                   (native-extent native) nil
+                   (native-list native) nil))
     (place backend window 0 0)
     (let ((whole (native-rectangle window)))
       (when whole
         (dolist (float (shown-floats window))
           (place-float backend float whole))
-        (setf (stage-menu-list stage) nil)
-        (when menu
-          (multiple-value-bind (rectangle shift) (menu-list-rectangle backend menu whole)
-            (when rectangle
-              (setf (stage-menu-list stage) rectangle)
-              (dolist (item (flow-children menu))
-                (place backend item (first shift) (second shift))))))))))
+        (dolist (menu (open-menus stage))
+          (place-menu-list backend menu whole))))))
+
+(defun shown-windows (stage)
+  "The windows that can be shown, in the order of the tree."
+  (remove-if-not (lambda (native)
+                   (and (eq (native-kind native) :window) (native-visible-p native)))
+                 (stage-roots stage)))
 
 (defun shown-window (stage)
   "The window that shows: the one chosen as long as it is there, else the first."
-  (let ((windows (remove-if-not (lambda (native)
-                                  (and (eq (native-kind native) :window)
-                                       (native-visible-p native)))
-                                (stage-roots stage))))
+  (let ((windows (shown-windows stage)))
     (or (find (stage-window stage) windows) (first windows))))
 
 (defun arrange-window (backend)

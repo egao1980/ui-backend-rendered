@@ -13,8 +13,8 @@
   (children '())
   (tick 0)                              ; counts the changes of what it shows
   (plist nil)                           ; WIDGET-PROPS, NIL when it must be made again
-  ;; view state: a plist of :SCROLL (X Y), :ROW, :COLUMN, :OPTION, :ANCHOR, :CARET, :BUTTON,
-  ;; :PATH. It lives as long as the node.
+  ;; view state: a plist of :SCROLL (X Y), :ROW, :ROW-ANCHOR, :COLUMN, :OPTION, :ANCHOR,
+  ;; :CARET, :BUTTON, :PATH. It lives as long as the node.
   (view '())
   ;; set by the layout
   (given '())                           ; states its container gives: :LABEL-WIDTH :TOOLBAR
@@ -23,6 +23,7 @@
   (rectangle nil)                       ; in the window, scrolled, not clipped
   (viewport nil)
   (extent nil)                          ; (WIDTH HEIGHT) of what is in the viewport
+  (list nil)                            ; the rectangle of an open menu's list
   (picture nil))
 
 (defmethod print-object ((native native) stream)

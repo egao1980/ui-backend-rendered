@@ -33,7 +33,8 @@ class of the same name. NIL for anything else."
       (:tree (item-key (nth index rows))))))
 
 (defun row-selected-p (kind props index)
-  (let ((key (row-key kind props index)))
+  "True when the row at INDEX is selected; INDEX is NIL for no row in particular."
+  (let ((key (and index (row-key kind props index))))
     (and key (member key (getf props :selected) :test #'equal) t)))
 
 (defun sort-direction (props index)
