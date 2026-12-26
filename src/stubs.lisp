@@ -84,17 +84,3 @@
 (define-stub rendered-snapshot (run))
 
 ;;; one widget
-
-(defclass draw-context () ())
-
-(define-stub make-draw-context (&key theme scheme measurer scale images))
-(define-stub draw-context-theme (context))
-(define-stub draw-context-scheme (context))
-(define-stub draw-context-measurer (context))
-(define-stub draw-context-scale (context))
-(define-stub draw-context-images (context))
-(define-stub-generic draw-widget (kind props states rectangle context))
-(define-stub-generic widget-parts (kind props states rectangle context))
-(define-stub-generic widget-size (kind props states context &optional width))
-(define-stub widget-theme (kind props states &optional part))
-(define-stub widget-kind (class))
