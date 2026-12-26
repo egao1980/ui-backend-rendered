@@ -58,7 +58,7 @@
 
 (deftest a-click-is-the-same-as-the-pointers
   (flet ((make () (start (window-of (table-of-people :selection-mode :multiple :page 1 :page-size 2 :on-select :s
-                                            :sort '("n" :asc) :on-sort :sorted :on-page :paged)))))
+                                            :sort "n" :on-sort :sorted :on-page :paged)))))
     (let ((run (make)) (other (make)))
       (ok (equal (rest (ask-for run :click (find 2 (nodes-of (tree run))
                                                  :key (lambda (node) (and (eq (role-of node) :row)

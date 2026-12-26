@@ -51,7 +51,7 @@
                  (:label (:value "inner" :bounds (20 63 360 20)))))))))
 
 (deftest a-window-with-a-table
-  (ok (equal (nested (tree (start (window-of (table-of-people :page 1 :page-size 2 :sort '("n" :asc)
+  (ok (equal (nested (tree (start (window-of (table-of-people :page 1 :page-size 2 :sort "n"
                                                      :on-sort :s :on-page :p
                                                      :selection-mode :single
                                                      :initial-selected '(0))))))
