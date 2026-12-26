@@ -344,3 +344,130 @@
                                             '((logic:rule (:intent 5 :nothing-known ?h)
                                                           :- (:focus ?h)))))
                'type-error)))
+
+;;; ---- a window of the rows ----
+
+(defun row-name (index) (format nil "r~D" index))
+
+(defun rows-between (make first count)
+  (loop for index from first repeat count
+        collect (funcall make (format nil "Row ~D" index) (row-name index))))
+
+(defun option-row (label key) (ui:option label :key key))
+(defun item-row (label key) (ui:tree-item label '() :key key))
+(defun text-row (label key) (ui:text label :key key))
+
+(defun ranged-node (kind first count)
+  (let ((window (list :total 1000 :offset first :on-range :range :key "x")))
+    (ecase kind
+      (:listbox (apply #'ui:listbox (rows-between #'option-row first count)
+                       :on-select :select window))
+      (:tree (apply #'ui:tree (rows-between #'item-row first count) :on-select :select window))
+      (:combobox (apply #'ui:combobox "x" (rows-between #'option-row first count)
+                        :on-change :change window))
+      (:collection (apply #'ui:collection (rows-between #'text-row first count) window)))))
+
+(defun start-ranged (kind &key (answer t))
+  "A run with 5 of 1000 rows, and a function that answers the ranges asked for so far. With
+ANSWER the program mounts what is asked for."
+  (let ((asked '()))
+    (values (start (program (lambda (model)
+                              (ui:window (list (apply #'ranged-node kind model))
+                                         :key "main" :title "T"))
+                            :init '(0 5)
+                            :update (lambda (model message)
+                                      (if (eq (first message) :range)
+                                          (progn (push (rest message) asked)
+                                            (if answer (rest message) model))
+                                          model))))
+            (lambda () (reverse asked)))))
+
+(defun row-part (kind) (if (eq kind :combobox) :option :row))
+
+(defun turn-wheel (run dy)
+  (let ((popup (core:rendered-rectangle run (of '("x")) :list)))
+    (if popup
+        (input run :wheel :x (+ 20 (first popup)) :y (+ 20 (second popup)) :dy dy)
+        (input run :wheel :x 100 :y 100 :dy dy))))
+
+(deftest-parametrize rows-are-asked-for-when-they-are-missing
+    ((kind) (:listbox) (:tree) (:combobox) (:collection))
+  (multiple-value-bind (run asked) (start-ranged kind)
+    (when (eq kind :combobox) (click run (of '("x")) :part :arrow))
+    (ok (shows-p run "Row 4"))
+    (ok (shows-p run "…") "a row that is not mounted")
+    (ok (null (funcall asked)) "nothing is sent at once")
+    (advance run 1)
+    (ok (= 1 (length (funcall asked))))
+    (destructuring-bind (offset count) (first (funcall asked))
+      (ok (zerop offset))
+      (ok (< 5 count 100)))
+    (ok (not (shows-p run "…")))
+    (turn-wheel run 2000)
+    (turn-wheel run 2000)
+    (ok (shows-p run "…"))
+    (advance run 1)
+    (ok (= 2 (length (funcall asked))) "once for both")
+    (ok (not (shows-p run "…")))
+    (turn-wheel run 100000)
+    (advance run 1)
+    (ok (shows-p run "Row 999"))
+    (destructuring-bind (offset count) (third (funcall asked))
+      (ok (= 1000 (+ offset count)) "not beyond the last"))
+    (advance run 1)
+    (ok (= 3 (length (funcall asked))))))
+
+(deftest-parametrize a-range-is-not-asked-for-again
+    ((kind) (:listbox) (:tree) (:collection))
+  (multiple-value-bind (run asked) (start-ranged kind :answer nil)
+    (advance run 1)
+    (ok (= 1 (length (funcall asked))))
+    (input run :pointer-move :x 100 :y 60)
+    (turn-wheel run 1)
+    (advance run 1)
+    (ok (= 1 (length (funcall asked))) "no answer, the same rows")
+    (turn-wheel run 5000)
+    (advance run 1)
+    (ok (= 2 (length (funcall asked))) "other rows")))
+
+(deftest-parametrize the-cursor-stands-on-a-row-that-is-not-mounted
+    ((kind key) (:listbox "r999") (:tree '("r999")))
+  (multiple-value-bind (run) (start-ranged kind)
+    (press run "Tab" "End")
+    (ok (null (press run "Space")) "it cannot be taken yet")
+    (advance run 1)
+    (ok (shows-p run "Row 999"))
+    (ok (equal (press run "Space") `((,(of '("x")) :select (,key)))))))
+
+(deftest a-lazy-item-asks-for-its-first-rows
+  (let* ((run (start (window-of (ui:tree (list (ui:tree-item "A" '() :key "a" :total nil :initial-expanded nil
+                                                                     :on-toggle :t :on-range :r)
+                                               (ui:tree-item "B" '() :key "b"))
+                                         :key "x"))))
+         (path (of '("x" "a"))))
+    (press run "Tab")
+    (destructuring-bind (&optional toggle range &rest more) (press run "ArrowRight")
+      (ok (equal toggle `(,path :toggle t)))
+      (ok (equal (subseq range 0 3) `(,path :range 0)))
+      (ok (plusp (fourth range)))
+      (ok (null more)))
+    (advance run 1)
+    (ok (equal (press run "ArrowLeft") `((,path :toggle nil))))))
+
+(deftest rows-stand-at-their-indices
+  (flet ((top (kind node index path)
+           (let ((run (start (window-of node))))
+             (second (if (eq kind :collection)
+                         (core:rendered-rectangle run (of path))
+                         (core:rendered-rectangle run (of '("x")) :row index))))))
+    (let ((near (top :collection (ui:collection (list (text-row "A" "a") (text-row "B" "b"))
+                                                :key "x")
+                     1 '("x" "b")))
+          (far (top :collection (ui:collection (list (text-row "A" "a") (text-row "B" "b"))
+                                               :indices '(0 5) :total 9 :key "x")
+                    5 '("x" "b")))
+          (start 20))
+      (ok (= (- far start) (* 5 (- near start)))))
+    (ok (shows-p (start (window-of (ui:listbox (list (option-row "A" "a") (option-row "B" "b"))
+                                               :indices '(0 5) :total 9 :key "x")))
+                 "B"))))

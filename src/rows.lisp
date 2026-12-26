@@ -20,6 +20,13 @@ rectangle; COUNT rows ROW high, OFFSET scrolled away."
                             :content `((:text ,(inset row (sides-only (row-pad context)))
                                               ,+missing-row+ ,(look context :hint)))))
 
+(define-widget (:collection) (kind props states context)
+  (:size (width) (values 0 0))
+  ;; the rows are natives of their own; a placeholder stands for one that is not mounted
+  (:items (rectangle)
+          (loop for (index row) in (getf states :missing)
+                collect (missing-row-item context :row index row nil))))
+
 (defun inner-clip (context look rectangle &key (top t))
   "The clip of what fills RECTANGLE inside the border of the frame LOOK: the frame's
 corners, those at the top only with TOP."

@@ -90,6 +90,8 @@
               (text-states backend native)
               (list-states backend native)
               (when (view native :path) (list :path (view native :path)))
+              (when (and (native-rectangle native) (windowed-p native))
+                (list :missing (missing-rows backend native)))
               (when (eq (native-kind native) :item-list)
                 (list :children (loop for child in (flow-children native)
                                       when (native-rectangle child)
@@ -116,11 +118,6 @@
                           0))
                (component (widget-theme (native-kind native) '() '())))
            (grow rectangle (max focus (or (shadow-reach (look context component)) 0))))))))
-
-(defun scrolled-by-p (child native)
-  "True when CHILD is in what NATIVE scrolls: the menu bar of a window is not."
-  (let ((outer (native-viewport-path native)) (path (native-path child)))
-    (and outer path (eql (mismatch outer path :test #'equal) (length outer)))))
 
 (defun entries-of (backend native clip entries)
   "ENTRIES, front first, with those of NATIVE and what is in its flow in front of them."

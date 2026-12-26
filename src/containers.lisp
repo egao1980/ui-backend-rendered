@@ -24,7 +24,7 @@
 
 ;;; ---- no frame at all ----
 
-(define-widget (:stack :collection :grid :form) (kind props states context)
+(define-widget (:stack :grid :form) (kind props states context)
   (:size (width) (values 0 0))
   (:items (rectangle) nil))
 

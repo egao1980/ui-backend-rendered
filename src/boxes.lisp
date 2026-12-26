@@ -223,6 +223,46 @@ of the window at least, or LEAST when that is more."
                                         (column-box native plan path))))))
   (columns :card :fieldset :details :tabs :item-list :popover))
 
+(defun windowed-constraints (rows total gap natural)
+  "ROWS, ((INDEX KEY)...), at their places among TOTAL rows GAP apart, each row that is not
+there as high as the first of ROWS."
+  (let ((model (second (first rows))))
+    (flet ((beyond (edge count)
+             ;; COUNT rows and their gaps after EDGE
+             (if (plusp count)
+                 `(+ ,edge (* ,count (layout:height ,model)) ,(* count gap))
+                 edge)))
+      (append
+       (loop for ((index key) (next below)) on rows
+             when below
+               collect `(= (layout:top ,below)
+                           ,(beyond `(+ (layout:bottom ,key) ,gap) (- next index 1))))
+       (destructuring-bind (index key) (first rows)
+         `((= (layout:top ,key) ,(beyond 0 index))))
+       (destructuring-bind (index key) (first (last rows))
+         `((<= ,(beyond `(layout:bottom ,key) (- total index 1)) (layout:height :self))))
+       (loop for (nil key) in rows
+             collect `(= (layout:left ,key) 0)
+             collect `(,(if (member key natural :test #'equal) '<= '=)
+                       (layout:right ,key) (layout:width :self)))))))
+
+(defun windowed-box (native plan path)
+  "A collection as high as all its rows, with those that are mounted at their indices."
+  (multiple-value-bind (rows total) (numbered-children native)
+    (let ((gap (gap-of plan native)) (children (mapcar #'second rows)))
+      (if rows
+          (layout:box (first (last path))
+                      :children (child-boxes plan children path)
+                      :constraints (windowed-constraints
+                                    (loop for (index child) in rows
+                                          collect (list index (node-key plan child)))
+                                    total gap (natural-keys plan children)))
+          (layout:box (first (last path))
+                      :content (list :natural-width 0
+                                     :natural-height
+                                     (max 0 (- (* total (+ gap (metric (plan-context plan) :control)))
+                                               gap))))))))
+
 (defun directed-box (native plan path direction)
   (if (eq direction :horizontal)
       (row-box native plan path)
@@ -234,7 +274,9 @@ of the window at least, or LEAST when that is more."
 
 (defmethod node-box ((kind (eql :collection)) native plan path fill)
   (declare (ignore fill))
-  (directed-box native plan path (prop native :direction)))
+  (if (windowed-p native)
+      (windowed-box native plan path)
+      (directed-box native plan path (prop native :direction))))
 
 (defmethod node-box ((kind (eql :toolbar)) native plan path fill)
   (declare (ignore fill))

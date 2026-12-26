@@ -67,4 +67,5 @@ tooltip stays or comes."
   (keep-focus backend)
   (repaint backend)
   (when (follow-pointer backend) (repaint backend))
-  (report-caret backend))
+  (report-caret backend)
+  (watch-ranges backend))

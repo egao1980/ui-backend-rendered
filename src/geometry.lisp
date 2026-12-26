@@ -362,3 +362,62 @@ what is in the viewport but solves nothing."
       (when (hold-offsets backend)
         (when (scroll-tree backend) (update-tree (stage-tree stage)))
         (place-all backend window)))))
+
+;;; ---- what is seen of it ----
+
+(defun scrolled-by-p (child native)
+  "True when CHILD is in what NATIVE scrolls: the menu bar of a window is not."
+  (let ((outer (native-viewport-path native)) (path (native-path child)))
+    (and outer path (eql (mismatch outer path :test #'equal) (length outer)))))
+
+(defun visible-part (backend native)
+  "NATIVE's rectangle as its containers and the window clip it, or NIL."
+  (loop with visible = (native-rectangle native)
+        for child = native then parent
+        for parent = (and visible (not (float-p child)) (native-parent child))
+        while parent
+        do (when (and (native-viewport parent)
+                      (or (eq (native-kind parent) :menu) (scrolled-by-p child parent)))
+             (setf visible (meet visible (native-viewport parent))))
+        finally (let ((window (stage-window (backend-stage backend))))
+                  (return (and visible window (native-rectangle window)
+                               (meet visible (native-rectangle window)))))))
+
+(defun windowed-p (native)
+  "True for a collection that stands for more rows than are mounted."
+  (and (eq (native-kind native) :collection) (ranged-p native)
+       (not (eq (prop native :direction) :horizontal))))
+
+(defun row-pitch (backend native)
+  "How far a row of the collection NATIVE is below the one before: as its first mounted one."
+  (let* ((context (backend-context backend))
+         (first (second (first (numbered-children native))))
+         (rectangle (and first (native-rectangle first))))
+    (+ (if rectangle (fourth rectangle) (metric context :control))
+       (gap-of (make-plan backend context) native))))
+
+(defun missing-rows (backend native)
+  "(INDEX RECTANGLE) for each row in view of the collection NATIVE that is not mounted."
+  (let ((visible (visible-part backend native))
+        (gap (gap-of (make-plan backend (backend-context backend)) native))
+        (pitch (row-pitch backend native)) (missing '()))
+    (when visible
+      (destructuring-bind (x y width height) (native-rectangle native)
+        (declare (ignore height))
+        (flet ((between (index count top)
+                 (multiple-value-bind (first end)
+                     (visible-rows (fourth visible) pitch count (- (second visible) top))
+                   (loop for at from first below end
+                         do (push (list (+ index at)
+                                        (list x (+ top (* at pitch)) width (- pitch gap)))
+                                  missing)))))
+          (multiple-value-bind (rows total) (numbered-children native)
+            (loop with next = 0 and top = y
+                  for (index child) in rows
+                  for rectangle = (native-rectangle child)
+                  do (between next (- index next) top)
+                     (when rectangle
+                       (setf top (+ (second rectangle) (fourth rectangle) gap)))
+                     (setf next (1+ index))
+                  finally (between next (- total next) top))))))
+    (nreverse missing)))

@@ -61,6 +61,10 @@
             :documentation "The native whose tooltip shows, or NIL.")
    (rest-timer :initform nil :accessor stage-rest-timer
                :documentation "The timer that will show one.")
+   (ranges :initform '() :accessor stage-ranges
+           :documentation "What will be asked for: (NATIVE OFFSET COUNT) each.")
+   (range-timer :initform nil :accessor stage-range-timer
+                :documentation "The timer that will ask.")
    (composition :initform nil :accessor stage-composition
                 :documentation "The last :COMPOSITION event, for the slice that edits.")
    ;; time

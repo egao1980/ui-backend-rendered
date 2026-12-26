@@ -141,7 +141,9 @@ those of another page, stay."
     (when (and item (or (native-children item) (prop item :on-toggle))
                (not (eq (and (prop item :expanded) t) open)))
       (send backend item :toggle open)
-      (touch item)
+      (progn
+        (when open (ask-first-rows backend native item))
+        (touch item))
       t)))
 
 (define-action (:toggle-row) (backend native hit)
