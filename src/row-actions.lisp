@@ -3,8 +3,7 @@
 ;;; Rows: the cursor, the selection, trees, columns and pages.
 
 (defun row-total (backend native)
-  (length (getf (props-of backend native)
-                (ecase (native-kind native) (:table :rows) (:listbox :options) (:tree :items)))))
+  (all-rows (native-kind native) (props-of backend native)))
 
 (defun current-row (backend native)
   "The row the cursor is on; the first before it was moved. NIL when there are no rows."
@@ -60,11 +59,24 @@
   (unless (equal keys (prop native :selected))
     (send backend native :select keys)))
 
-(defun row-keys (backend native from to)
-  "The keys of the rows from FROM to TO, both in it, in either order."
+(defun row-barred-p (backend native index)
+  "True when the row or option at INDEX is disabled or not mounted, and so not for taking."
   (let ((props (props-of backend native)))
-    (loop for index from (min from to) to (max from to)
-          collect (row-key (native-kind native) props index))))
+    (and (member (native-kind native) '(:listbox :tree :combobox))
+         (or (member index (getf props :off-rows))
+             (null (row-datum (native-kind native) props index)))
+         t)))
+
+(defun row-keys (backend native from to)
+  "The keys of the rows from FROM to TO, both in it, in either order, that can be taken."
+  (let* ((props (props-of backend native)) (off (getf props :off-rows))
+         (indices (getf props :indices)) (first (min from to)) (last (max from to)))
+    (flet ((key (index)
+             (unless (member index off) (row-key (native-kind native) props index))))
+      (remove nil (if indices
+                      (loop for index in indices
+                            when (<= first index last) collect (key index))
+                      (loop for index from first to last collect (key index)))))))
 
 (defun toggled-keys (backend native index)
   "The selection with the row at INDEX in it or out of it. Keys of rows that are not here,
@@ -85,8 +97,8 @@ those of another page, stay."
     (setf (view native :row-anchor) from)
     (ecase (selection-mode native)
       (:none)
-      (:single (send-selection backend native (row-keys backend native (view native :row)
-                                                        (view native :row))))
+      (:single (let ((keys (row-keys backend native (view native :row) (view native :row))))
+                 (when keys (send-selection backend native keys))))
       (:multiple (send-selection backend native
                                  (row-keys backend native from (view native :row)))))))
 
@@ -125,32 +137,36 @@ those of another page, stay."
 
 (defun toggle-item (backend native row open)
   "Open or close the item in ROW of a tree. The event is the item's own."
-  (let ((item (nth row (row-natives native))))
-    (when (and item (or (native-children item) (prop item :on-toggle))
+  (let ((item (row-native native row)))
+    (when (and item (native-enabled-p item)
+               (or (native-children item) (prop item :on-toggle))
                (not (eq (and (prop item :expanded) t) open)))
       (send backend item :toggle open)
-      (touch item)
+      (progn
+        (when open (ask-first-rows backend native item))
+        (touch item))
       t)))
 
 (define-action (:toggle-row) (backend native hit)
-  (let ((item (nth (hit-index hit) (row-natives native))))
+  (let ((item (row-native native (hit-index hit))))
     (toggle-item backend native (hit-index hit) (not (prop item :expanded)))))
 
 (define-action (:expand) (backend native hit)
-  (let* ((row (current-row backend native)) (item (and row (nth row (row-natives native)))))
+  (let* ((row (current-row backend native)) (item (and row (row-native native row))))
     (when item
       (cond ((not (prop item :expanded)) (toggle-item backend native row t))
             ((some #'native-visible-p (native-children item))
              (move-row backend native (1+ row)))))))
 
 (define-action (:collapse) (backend native hit)
-  (let* ((row (current-row backend native)) (rows (row-natives native))
-         (item (and row (nth row rows))))
+  (let* ((row (current-row backend native)) (table (rows-of native))
+         (item (and row (row-native native row))))
     (when item
       (if (prop item :expanded)
           (toggle-item backend native row nil)
-          (let ((parent (position (native-parent item) rows)))
-            (when parent (move-row backend native parent)))))))
+          (let ((parent (position (native-parent item) (row-table-natives table))))
+            (when parent
+              (move-row backend native (nth parent (row-table-indices table)))))))))
 
 ;;; ---- the columns and pages of a table ----
 

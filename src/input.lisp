@@ -22,9 +22,10 @@
     (:text (:text string))
     (:composition (:text string) &optional (:start (integer 0)) (:length (integer 0)))
     (:window-focus &optional (:focused t))
-    (:resize (:width positive) (:height positive))
+    (:resize (:width positive) (:height positive) &optional (:live (member t nil)))
     (:scale (:scale positive))
     (:appearance (:appearance (member :light :dark)))
+    (:theme (:theme canvas:theme))
     (:close))
   "(NAME (KEY TYPE)… &optional (KEY TYPE)…).")
 
@@ -61,7 +62,7 @@
 
 (defun gesture (backend name hit)
   "Judge the gesture NAME on HIT and perform it -> the intent, or NIL."
-  (let ((intent (judge backend (pointer-facts name hit))))
+  (let ((intent (judge backend (pointer-facts backend name hit))))
     (perform backend intent hit)
     intent))
 
@@ -100,7 +101,7 @@
   "Ask the rules for the cursor over HIT and tell the host when it is another."
   (let* ((stage (backend-stage backend))
          (shape (or (first (first (and hit (ask stage '(:cursor-shape ?s)
-                                                (pointer-facts :move hit)))))
+                                                (pointer-facts backend :move hit)))))
                     :default))
          (shape (cond ((not (eq shape :resize)) shape)
                       ((eq (prop (hit-native hit) :direction) :vertical) :resize-vertical)
@@ -211,17 +212,21 @@
     (when (stage-window stage)
       (send backend (stage-window stage) :focus (and focused t)))))
 
-(defmethod handle-event ((name (eql :resize)) backend &key width height)
+(defmethod handle-event ((name (eql :resize)) backend &key width height live)
   (let* ((stage (backend-stage backend)) (window (stage-window stage))
          (rectangle (and window (native-rectangle window)))
          ;; what was asked for last; the window may not have that size when it cannot
          (now (list (or (rendered-backend-width backend) (third rectangle))
-                    (or (rendered-backend-height backend) (fourth rectangle)))))
-    (unless (equal (list width height) now)
+                    (or (rendered-backend-height backend) (fourth rectangle))))
+         (other-p (not (equal (list width height) now))))
+    (when other-p
       (setf (slot-value backend 'width) width
             (slot-value backend 'height) height
-            (stage-stale-p stage) t)
-      (when window (send backend window :resize width height)))))
+            (stage-stale-p stage) t))
+    ;; while the user still pulls at the edge the program hears nothing
+    (when (and window (not live) (or other-p (stage-live-size-p stage)))
+      (send backend window :resize width height))
+    (setf (stage-live-size-p stage) live)))
 
 (defmethod handle-event ((name (eql :scale)) backend &key scale)
   (unless (= scale (rendered-backend-scale backend))
@@ -230,8 +235,13 @@
 
 (defmethod handle-event ((name (eql :appearance)) backend &key appearance)
   (setf (slot-value backend 'scheme) appearance)
-  (unless (own-theme-p backend)
+  (unless (member :theme (backend-given backend))
     (setf (slot-value backend 'theme) (host-theme (rendered-backend-host backend))))
+  (renew-context backend))
+
+(defmethod handle-event ((name (eql :theme)) backend &key theme)
+  (setf (slot-value backend 'theme) theme)
+  (pushnew :theme (backend-given backend))
   (renew-context backend))
 
 (defmethod handle-event ((name (eql :close)) backend &key)
@@ -257,7 +267,7 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
   (destructuring-bind (name &key x y button modifiers chord (clicks 1) &allow-other-keys) event
     (flet ((at (gesture)
              (let ((hit (find-hit backend x y modifiers)))
-               (values (pointer-facts gesture hit) (and hit (hit-native hit))))))
+               (values (pointer-facts backend gesture hit) (and hit (hit-native hit))))))
       (case name
         (:key (values (key-facts (canvas:key-chord-p chord))
                       (stage-focus (backend-stage backend))))
@@ -271,7 +281,8 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
 (defun rendered-explain (run event)
   "What EVENT would do and why, and nothing is done: a plist of :INTENT (RANK ACTION
 KEY-PATH) and :PROOF, or with no intent of :BLOCKED, rows (REASON PROOF) for the reasons :OFF,
-:HIDDEN and :MODAL that hold of the target. The app is the key path NIL."
+:HIDDEN, :READ-ONLY, :ROW-OFF (the row or option is disabled or not mounted) and :MODAL that
+hold of the target. The app is the key path NIL."
   (ui:check-ui-thread run 'rendered-explain)
   (check-event event)
   (let ((backend (run-backend run)))

@@ -25,21 +25,21 @@
     (flet ((at (part index) (if index (list part index) t)))
       (case (native-kind native)
         (:radio-group (at :option (or (value-index props) 0)))
-        (:tabs (at :tab (or (position (getf props :active) (getf props :tabs)
-                                      :key #'car :test #'equal)
-                            0)))
+        (:tabs (list :tab (active-tab props)))
         (:table (if (view native :column)
                     (list :header (view native :column))
                     (at :row (view native :row))))
         ((:listbox :tree) (at :row (view native :row)))
         (:alert (at :button (or (view native :button) 0)))
-        (:file-chooser (if (view native :button) (list (view native :button) nil) t))
+        (:file-chooser (list (or (view native :button) :text) nil))
         (t t)))))
 
 (defun value-index (props)
-  "The position of the option that is the value, or NIL."
-  (and (getf props :value)
-       (position (getf props :value) (getf props :options) :key #'option-key :test #'equal)))
+  "The index of the option that is the value, or NIL."
+  (let ((at (and (getf props :value)
+                 (position (getf props :value) (getf props :options)
+                           :key #'option-key :test #'equal))))
+    (and at (given-index props at))))
 
 (defun text-ends (backend native)
   "The anchor and the caret of a text field, two indices of its text."
@@ -59,34 +59,22 @@
                (list :selection (cons (min anchor caret) (max anchor caret))))))))
 
 (defun scroll-states (native)
-  "The offset, and for a viewport of the layout what a scroll bar needs."
+  "The offset, and what a scroll bar needs when it is not a widget's own."
   (append (unless (equal (offset native) '(0 0)) (list :scroll (offset native)))
-          (when (and (native-viewport-path native) (native-extent native))
+          (when (native-strip native) (list :strip (view native :strip)))
+          (when (and (scrolls-children-p native) (native-extent native))
             (list :extent (native-extent native) :viewport (native-viewport native)))))
 
-(defun list-states (backend native window)
+(defun list-states (backend native)
   "The open list of a select or a menu."
-  (cond ((eq native (stage-open-list (backend-stage backend)))
-         (list :open (list-side backend native window) :option (view native :option)))
-        ((native-list native)
-         (list :list (native-list native)))))
-
-(defun list-side (backend native window)
-  "T, or :ABOVE when the options of NATIVE have room only above it."
-  (let* ((kind (native-kind native)) (context (backend-context backend))
-         (props (widget-props (backend-run backend) native))
-         (control (nth-value 1 (field-bands kind props (native-given native)
-                                            (native-rectangle native) context)))
-         (high (fourth (option-list-rectangle kind props '() control context)))
-         (bottom (+ (second control) (fourth control))))
-    (if (and (> (+ bottom high) (+ (second window) (fourth window)))
-             (>= (- (second control) high) (second window)))
-        :above
-        t)))
+  (when (native-list native)
+    (append (list :list (native-list native))
+            (when (eq native (stage-open-list (backend-stage backend)))
+              (list :open t :option (view native :option))))))
 
 (defun native-states (backend native)
   "The states NATIVE is drawn with."
-  (let* ((stage (backend-stage backend)) (window (native-rectangle (stage-window stage))))
+  (let ((stage (backend-stage backend)))
     (flet ((state (name hit)
              (when (and hit (eq (hit-native hit) native))
                (list name (state-of-part (hit-part hit) (hit-index hit))))))
@@ -100,8 +88,10 @@
               (unless (native-enabled-p native) (list :disabled t))
               (scroll-states native)
               (text-states backend native)
-              (list-states backend native window)
+              (list-states backend native)
               (when (view native :path) (list :path (view native :path)))
+              (when (and (native-rectangle native) (windowed-p native))
+                (list :missing (missing-rows backend native)))
               (when (eq (native-kind native) :item-list)
                 (list :children (loop for child in (flow-children native)
                                       when (native-rectangle child)
@@ -116,33 +106,18 @@
                     (max (abs (canvas:theme-shadow-x shadow))
                          (abs (canvas:theme-shadow-y shadow))))))
 
-(defun float-rectangle (backend native states rectangle)
-  "The rectangle of what NATIVE shows over the window."
-  (or (getf states :list)
-      (let ((kind (native-kind native)) (context (backend-context backend))
-            (props (widget-props (backend-run backend) native)))
-        (option-list-rectangle kind props states
-                               (nth-value 1 (field-bands kind props states rectangle context))
-                               context))))
-
 (defun ink (backend native layer rectangle states)
   "The rectangle LAYER of NATIVE may paint in."
   (let ((context (backend-context backend)))
     (case layer
       ((:shade :tooltip) rectangle)
-      (:float (grow (float-rectangle backend native states rectangle)
-                    (shadow-reach (look context :menu))))
+      (:float (grow (getf states :list) (shadow-reach (look context :menu))))
       (t (let ((focus (if (getf states :focused)
                           (max (metric context :focus-ring)
                                (+ (metric context :focus-width) (metric context :focus-offset)))
                           0))
                (component (widget-theme (native-kind native) '() '())))
            (grow rectangle (max focus (or (shadow-reach (look context component)) 0))))))))
-
-(defun scrolled-by-p (child native)
-  "True when CHILD is in what NATIVE scrolls: the menu bar of a window is not."
-  (let ((outer (native-viewport-path native)) (path (native-path child)))
-    (and outer path (eql (mismatch outer path :test #'equal) (length outer)))))
 
 (defun entries-of (backend native clip entries)
   "ENTRIES, front first, with those of NATIVE and what is in its flow in front of them."
@@ -211,8 +186,12 @@ the open menu, the tooltip."
             (add-list float)))
         (dolist (menu (open-menus stage))
           (when (native-list menu)
-            (add-float menu :float (or (native-rectangle menu) (native-list menu)))
-            (dolist (item (flow-children menu)) (add item))))
+            (let ((rectangle (or (native-rectangle menu) (native-list menu))))
+              (add-float menu :float rectangle)
+              (dolist (item (flow-children menu))
+                (setf entries (entries-of backend item (native-viewport menu) entries)))
+              ;; the scroll bar, over the items
+              (when (scrolls-p menu) (add-float menu :over (native-list menu))))))
         (let ((native (stage-tooltip stage)))
           (when (and native (native-rectangle native))
             (add-float native :tooltip (tooltip-rectangle backend native whole))))))

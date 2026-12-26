@@ -192,14 +192,15 @@ of the window at least, or LEAST when that is more."
 
 ;;; Containers.
 
-(defun column-box (native plan path)
+(defun column-box (native plan path &optional (natural (flow-children native)))
+  "The children of NATIVE below each other; only those in NATURAL may keep their own width."
   (let ((children (flow-children native)))
     (layout:box (first (last path))
                 :children (child-boxes plan children path)
                 :constraints
                 (append (column-constraints (mapcar (lambda (child) (node-key plan child)) children)
                                             (frame-insets-of plan native) (gap-of plan native)
-                                            :natural (natural-keys plan children))
+                                            :natural (natural-keys plan natural))
                         (list (at-least (natural-size plan native) 'title))))))
 
 (defun row-box (native plan path)
@@ -222,6 +223,46 @@ of the window at least, or LEAST when that is more."
                                         (column-box native plan path))))))
   (columns :card :fieldset :details :tabs :item-list :popover))
 
+(defun windowed-constraints (rows total gap natural)
+  "ROWS, ((INDEX KEY)...), at their places among TOTAL rows GAP apart, each row that is not
+there as high as the first of ROWS."
+  (let ((model (second (first rows))))
+    (flet ((beyond (edge count)
+             ;; COUNT rows and their gaps after EDGE
+             (if (plusp count)
+                 `(+ ,edge (* ,count (layout:height ,model)) ,(* count gap))
+                 edge)))
+      (append
+       (loop for ((index key) (next below)) on rows
+             when below
+               collect `(= (layout:top ,below)
+                           ,(beyond `(+ (layout:bottom ,key) ,gap) (- next index 1))))
+       (destructuring-bind (index key) (first rows)
+         `((= (layout:top ,key) ,(beyond 0 index))))
+       (destructuring-bind (index key) (first (last rows))
+         `((<= ,(beyond `(layout:bottom ,key) (- total index 1)) (layout:height :self))))
+       (loop for (nil key) in rows
+             collect `(= (layout:left ,key) 0)
+             collect `(,(if (member key natural :test #'equal) '<= '=)
+                       (layout:right ,key) (layout:width :self)))))))
+
+(defun windowed-box (native plan path)
+  "A collection as high as all its rows, with those that are mounted at their indices."
+  (multiple-value-bind (rows total) (numbered-children native)
+    (let ((gap (gap-of plan native)) (children (mapcar #'second rows)))
+      (if rows
+          (layout:box (first (last path))
+                      :children (child-boxes plan children path)
+                      :constraints (windowed-constraints
+                                    (loop for (index child) in rows
+                                          collect (list index (node-key plan child)))
+                                    total gap (natural-keys plan children)))
+          (layout:box (first (last path))
+                      :content (list :natural-width 0
+                                     :natural-height
+                                     (max 0 (- (* total (+ gap (metric (plan-context plan) :control)))
+                                               gap))))))))
+
 (defun directed-box (native plan path direction)
   (if (eq direction :horizontal)
       (row-box native plan path)
@@ -233,7 +274,9 @@ of the window at least, or LEAST when that is more."
 
 (defmethod node-box ((kind (eql :collection)) native plan path fill)
   (declare (ignore fill))
-  (directed-box native plan path (prop native :direction)))
+  (if (windowed-p native)
+      (windowed-box native plan path)
+      (directed-box native plan path (prop native :direction))))
 
 (defmethod node-box ((kind (eql :toolbar)) native plan path fill)
   (declare (ignore fill))
@@ -264,11 +307,11 @@ of the window at least, or LEAST when that is more."
   ;; one column for all labels: every field is told how wide it is
   (let* ((children (flow-children native))
          (context (plan-context plan))
-         (width (or (widest context (look context :label)
-                            (loop for child in children
-                                  unless (member (native-kind child) '(:checkbox :switch))
-                                    when (part-p (native-kind child) :label)
-                                      collect (shown (prop child :label))))
+         (width (or (loop for child in children
+                          unless (member (native-kind child) '(:checkbox :switch))
+                            when (part-p (native-kind child) :label)
+                              maximize (text-width context (look context :label)
+                                                   (shown (prop child :label))))
                     0)))
     (dolist (child children)
       (setf (native-given child)
@@ -276,7 +319,9 @@ of the window at least, or LEAST when that is more."
                        (or (member (native-kind child) '(:checkbox :switch))
                            (part-p (native-kind child) :control)))
               (list :label-width width))))
-    (column-box native plan path)))
+    (column-box native plan path
+                ;; a check stands in the column of the controls, beside the labels' own
+                (remove-if (lambda (child) (getf (native-given child) :label-width)) children))))
 
 (defun viewport-box (native plan path children direction &key (insets (even-insets 0)))
   "A box with no key of its own that scrolls CHILDREN of NATIVE. PATH is the path it gets."
@@ -393,10 +438,11 @@ box, which is the title."
                               (menu-list-insets context)
                               (look-metric context (look context :menu) :gap)))))
 
-(defun float-box (box centred padding)
+(defun float-box (box centred padding &key tall)
   "BOX over the whole window, at its corner: a float is moved to its place afterwards. It is
-no larger than the window less PADDING, and with CENTRED at least half as wide. In a window
-that is too small these wishes give way, not the layout."
+no larger than the window less PADDING, and with CENTRED at least half as wide; with TALL as
+high as its content, for one that is cut to its room there. In a window that is too small
+these wishes give way, not the layout."
   (let ((key (layout:box-key box)))
     (layout:box nil
                 :children (list box)
@@ -406,9 +452,10 @@ that is too small these wishes give way, not the layout."
                   (:constraint wide (<= (layout:width ,key)
                                         (- (layout:width :self) ,(* 2 padding)))
                    :strength (:strong 4))
-                  (:constraint high (<= (layout:height ,key)
-                                        (- (layout:height :self) ,(* 2 padding)))
-                   :strength (:strong 4))
+                  ,@(unless tall
+                      `((:constraint high (<= (layout:height ,key)
+                                              (- (layout:height :self) ,(* 2 padding)))
+                         :strength (:strong 4))))
                   ,@(when centred
                       `((:constraint half (>= (layout:width ,key) (/ (layout:width :self) 2))
                          :strength (:strong 2))))))))
@@ -437,7 +484,7 @@ OPEN-MENUS are the menus whose lists show, the outermost first."
                           (not (eq (native-kind float) :popover)) padding))))
       (dolist (menu open-menus)
         (add (float-box (menu-list-box menu plan (append (next) (list (menu-list-key menu))))
-                        nil 0))))
+                        nil 0 :tall t))))
     (setf boxes (nreverse boxes))
     (let ((keys (layout:box-keys boxes)))
       (layout:box (first root)

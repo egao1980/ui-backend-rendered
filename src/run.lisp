@@ -59,6 +59,15 @@ NIL when it is not shown."
                 (native-states backend native) (native-rectangle native)
                 (backend-context backend)))
 
+(defun rendered-visible-rectangle (run key-path)
+  "(X Y WIDTH HEIGHT), the part of the node's rectangle that is seen: what its containers
+scroll away and the window cuts off is not in it. NIL when nothing of it is. What lies over
+it does not count."
+  (ui:check-ui-thread run 'rendered-visible-rectangle)
+  (let ((backend (run-backend run)) (native (native-at run key-path)))
+    (when native
+      (copy-list (visible-part backend native)))))
+
 (defun rendered-window (run)
   "The key path of the window shown, or NIL."
   (ui:check-ui-thread run 'rendered-window)
@@ -70,12 +79,28 @@ NIL when it is not shown."
   (let ((native (native-at run key-path)))
     (and native (copy-list (offset native)))))
 
+(defun natives-without-width (stage)
+  "The outermost natives in the window shown that have a place and no width."
+  (labels ((below (native)
+             (loop for child in (flow-children native)
+                   for rectangle = (native-rectangle child)
+                   when rectangle
+                     append (if (plusp (third rectangle)) (below child) (list child)))))
+    (when (stage-window stage)
+      (below (stage-window stage)))))
+
 (defun rendered-layout-report (run)
-  "NIL, or ui-layout's report when the window's layout has no solution; its second value is
-the path of the container."
+  "What is wrong with the window's layout, or NIL. When it has no solution: ui-layout's
+report, and as second value the path of the container. Else (:NO-WIDTH (KEY-PATH...)) for
+nodes that show and got no width."
   (ui:check-ui-thread run 'rendered-layout-report)
-  (let ((tree (stage-tree (backend-stage (run-backend run)))))
-    (and tree (layout:layout-tree-report tree))))
+  (let* ((stage (backend-stage (run-backend run))) (tree (stage-tree stage)))
+    (multiple-value-bind (report path) (and tree (layout:layout-tree-report tree))
+      (if report
+          (values report path)
+          (let ((none (natives-without-width stage)))
+            (when none
+              (list :no-width (mapcar (lambda (native) (path-of run native)) none))))))))
 
 (defun rendered-node-at (run x y)
   "The key path of the deepest node at the point X, Y of the window, or NIL."
@@ -119,6 +144,16 @@ selected. NIL when no text field is there."
   (let ((native (native-at run key-path)))
     (when (and native (member (native-kind native) +text-kinds+))
       (multiple-value-call #'cons (text-ends (run-backend run) native)))))
+
+(defun rendered-next-timer (run)
+  "Seconds until something is due by itself, a tooltip or what the program scheduled, 0 when
+it is due already; NIL when nothing is. A host with an event loop of its own waits no longer
+than that before it calls UI:UI-RUN-STEP."
+  (ui:check-ui-thread run 'rendered-next-timer)
+  (let* ((backend (run-backend run))
+         (timer (first (stage-timers (backend-stage backend)))))
+    (when timer
+      (max 0 (- (timer-due timer) (ui:backend-clock backend))))))
 
 (defun rendered-snapshot (run)
   "The native tree, (CLASS KEY PROPS CHILDREN) for each root, in the shape of the headless

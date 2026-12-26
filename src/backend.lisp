@@ -51,6 +51,8 @@
              :documentation "The native that is dragged, or NIL.")
    (grab :initform nil :accessor stage-grab :documentation "The GRAB that has the pointer.")
    (cursor :initform :default :accessor stage-cursor)
+   (live-size :initform nil :accessor stage-live-size-p
+              :documentation "True when a size was shown that no event told yet.")
    ;; what is open
    (open-menu :initform nil :accessor stage-open-menu :documentation "The innermost.")
    (menu-anchor :initform nil :accessor stage-menu-anchor
@@ -61,6 +63,10 @@
             :documentation "The native whose tooltip shows, or NIL.")
    (rest-timer :initform nil :accessor stage-rest-timer
                :documentation "The timer that will show one.")
+   (ranges :initform '() :accessor stage-ranges
+           :documentation "What will be asked for: (NATIVE OFFSET COUNT) each.")
+   (range-timer :initform nil :accessor stage-range-timer
+                :documentation "The timer that will ask.")
    (composition :initform nil :accessor stage-composition
                 :documentation "The last :COMPOSITION event, for the slice that edits.")
    ;; time
@@ -87,8 +93,8 @@
           :documentation "The rules events are judged by.")
    (clock :initarg :clock :initform nil :reader backend-clock-kind)
    (images :initarg :images :initform nil :reader backend-images)
-   (own-theme :reader own-theme-p
-              :documentation "True when the theme was given and is not the host's.")
+   (given :initform '() :accessor backend-given
+          :documentation "Which of :MEASURER :THEME :SCHEME :SCALE are not the host's.")
    (program :accessor backend-program
             :documentation "The rules as a program with no facts; each run has a copy.")
    (context :accessor backend-context :documentation "The DRAW-CONTEXT of all of these.")
@@ -97,15 +103,40 @@
   (:documentation "A backend that turns a run into a draw list and input into events. A
 native system subclasses it and gives it a host."))
 
+(loop for (reader text)
+        in '((rendered-backend-host "The RENDERED-HOST of BACKEND.")
+             (rendered-backend-measurer
+              "The CANVAS:TEXT-MEASURER in use: the one given, the host's or a fixed one.")
+             (rendered-backend-theme
+              "The CANVAS:THEME in use: the one given, the one of the last :THEME event, or the host's.")
+             (rendered-backend-scheme ":LIGHT or :DARK, as given or as the host said last.")
+             (rendered-backend-scale "Pixels a unit, as given or as the host said last.")
+             (rendered-backend-width
+              "The width of the window in units, given or of the last :RESIZE event. NIL: what the
+window says or needs.")
+             (rendered-backend-height
+              "The height of the window in units, given or of the last :RESIZE event. NIL: what the
+window says or needs.")
+             (rendered-backend-rules
+              "The list of rules events are judged by. It is read when the backend is made."))
+      do (setf (documentation reader 'function) text))
+
+(defun ask-host (backend)
+  "Take from the host what BACKEND was not given."
+  (with-slots (host measurer theme scheme scale given) backend
+    (unless (member :measurer given)
+      (setf measurer (or (host-measurer host) (canvas:make-fixed-measurer))))
+    (unless (member :theme given) (setf theme (host-theme host)))
+    (unless (member :scheme given) (setf scheme (host-appearance host)))
+    (unless (member :scale given) (setf scale (host-scale-factor host)))))
+
 (defmethod initialize-instance :after ((backend rendered-backend) &key)
-  (with-slots (host measurer theme scheme scale width height rules clock own-theme) backend
-    (setf own-theme (and theme t))
+  (with-slots (host measurer theme scheme scale width height rules clock given) backend
+    (setf given (append (when measurer '(:measurer)) (when theme '(:theme))
+                        (when scheme '(:scheme)) (when scale '(:scale))))
     (unless host (setf host (make-instance 'rendered-host)))
     (check-type host rendered-host)
-    (unless measurer (setf measurer (canvas:make-fixed-measurer)))
-    (unless theme (setf theme (host-theme host)))
-    (unless scheme (setf scheme (host-appearance host)))
-    (unless scale (setf scale (host-scale-factor host)))
+    (ask-host backend)
     (unless clock (setf clock :real))
     (unless rules (setf rules (rendered-rules)))
     (check-type width (or null (real (0))))
@@ -114,18 +145,33 @@ native system subclasses it and gives it a host."))
     (check-type clock (member :real :virtual)))
   (setf (backend-program backend)
         (logic:make-program :rules (rendered-backend-rules backend)))
+  (check-actions (rendered-backend-rules backend))
   (new-stage backend)
   ;; checks the theme, scheme, scale, measurer and images
   (renew-context backend))
 
+(defun check-actions (rules)
+  "Signal a TYPE-ERROR for an action RULES name that there is not, before a key would."
+  (dolist (rule rules)
+    (let* ((head (and (consp rule) (second rule)))
+           (action (case (and (consp head) (first head))
+                     (:intent (third head))
+                     ((:binding :list-binding :surface-binding :pointer-binding :scroll-key
+                       :global :window-global)
+                      (first (last head)))
+                     (t '?none))))
+      (when (keywordp action)
+        (check-type action (satisfies action-p))))))
+
 (defun make-rendered-backend (&rest options &key host measurer theme scheme scale width height
                                               rules clock images)
-  "A RENDERED-BACKEND. HOST: a RENDERED-HOST, by default a plain one. MEASURER: by default
-CANVAS:MAKE-FIXED-MEASURER. THEME, SCHEME and SCALE: by default what the host says. WIDTH and
-HEIGHT: the window in units, NIL for the shown window's own or its content's. RULES: by
-default (RENDERED-RULES). CLOCK: :REAL, the default, or :VIRTUAL. IMAGES: a function from an
-asset name to a source CANVAS:DRAW-IMAGE takes, or NIL. A wrong value is a TYPE-ERROR; a bad
-rule is logic-protocol's error with its restart."
+  "A RENDERED-BACKEND. HOST: a RENDERED-HOST, by default a plain one. MEASURER, THEME, SCHEME
+and SCALE: by default what the host says, asked for now and again when a run starts; the
+measurer of a host that has none is CANVAS:MAKE-FIXED-MEASURER. WIDTH and HEIGHT: the window
+in units, NIL for the shown window's own or its content's. RULES: by default (RENDERED-RULES).
+CLOCK: :REAL, the default, or :VIRTUAL. IMAGES: a function from an asset name to a source
+CANVAS:DRAW-IMAGE takes, or NIL. A wrong value and an action in RULES that there is not are a
+TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
   (declare (ignore host measurer theme scheme scale width height rules clock images))
   (apply #'make-instance 'rendered-backend options))
 
@@ -170,6 +216,9 @@ rule is logic-protocol's error with its restart."
 (defmethod ui:backend-start ((backend rendered-backend) run)
   (setf (backend-run backend) run)
   (new-stage backend)
+  ;; a host may have its window only now
+  (ask-host backend)
+  (renew-context backend)
   backend)
 
 (defmethod ui:backend-run-loop ((backend rendered-backend) run)
@@ -189,7 +238,11 @@ rule is logic-protocol's error with its restart."
   (ui:ui-run-enqueue-call (backend-run backend) thunk))
 
 (defmethod ui:backend-ui-thread-p ((backend rendered-backend))
-  (eq (bt:current-thread) (ui:ui-run-ui-thread (backend-run backend))))
+  ;; bordeaux-threads wraps a native thread, and the run may hold either
+  (flet ((native (thread)
+           (if (typep thread 'bt:thread) (bt:thread-native-thread thread) thread)))
+    (let ((run (backend-run backend)))
+      (and run (eq (native (bt:current-thread)) (native (ui:ui-run-ui-thread run)))))))
 
 ;;; ---- the ops: they change the tree and compute nothing ----
 
@@ -203,7 +256,10 @@ rule is logic-protocol's error with its restart."
     (loop for (nil prop initial-key) in (ui:ui-reported-props class)
           for initial = (and initial-key (assoc initial-key props))
           for cell = (and initial (assoc prop props))
-          when cell do (setf (cdr cell) (cdr initial)))
+          do (cond (cell (setf (cdr cell) (cdr initial)))
+                   ;; the prop of a table that is absent while it is empty
+                   ((and initial (eq prop :selected))
+                    (setf props (append props (list (cons prop (cdr initial))))))))
     props))
 
 (defmethod ui:backend-create ((backend rendered-backend) handle node props)

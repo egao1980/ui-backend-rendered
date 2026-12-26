@@ -91,14 +91,18 @@ others.")
 (defmethod draw-widget (kind props states rectangle context)
   (let* ((layer (getf states :layer))
          (items (arrange kind props states rectangle context))
-         (operations (paint-items context
-                                  (if layer
-                                      (remove layer items :key #'item-layer :test-not #'eq)
-                                      items))))
-    (if (and operations
-             (or (disabled-p props states) (getf states :busy) (getf props :busy)))
-        (faded (token context :disabled-opacity) operations)
-        operations)))
+         (off-p (or (disabled-p props states) (getf states :busy) (getf props :busy))))
+    (when (and (getf props :off-rows) (not off-p))
+      (dolist (item items)
+        (when (row-off-p props (item-part item) (item-index item))
+          (setf (item-opacity item) (token context :disabled-opacity)))))
+    (let ((operations (paint-items context
+                                   (if layer
+                                       (remove layer items :key #'item-layer :test-not #'eq)
+                                       items))))
+      (if (and operations off-p)
+          (faded (token context :disabled-opacity) operations)
+          operations))))
 
 ;;; ---- shared by the widgets ----
 
@@ -111,8 +115,15 @@ others.")
 (defun blank-p (value)
   (string= (shown value) ""))
 
-(defun widest (context look strings)
-  (loop for string in strings maximize (text-width context look string)))
+(defun widest (context look data &optional (text 'shown))
+  "The widest of the strings that the function named TEXT makes of DATA's elements, or 0."
+  (kept (context data :widest text (text-font context look))
+        (loop for element in data
+              maximize (text-width context look (funcall text element)) into widest
+              finally (return (or widest 0)))))
+
+(defun option-text (option)
+  (shown (option-label option)))
 
 (defun frame-insets (context look)
   "What LOOK's border and padding take on each side."

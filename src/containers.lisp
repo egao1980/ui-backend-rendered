@@ -24,7 +24,7 @@
 
 ;;; ---- no frame at all ----
 
-(define-widget (:stack :collection :grid :form) (kind props states context)
+(define-widget (:stack :grid :form) (kind props states context)
   (:size (width) (values 0 0))
   (:items (rectangle) nil))
 
@@ -167,12 +167,22 @@
 (defun tab-width (context look tab)
   (+ (text-width context look (shown (cdr tab))) (inset-width (look-padding context look))))
 
-(defun tab-item (context kind props states index tab rectangle)
+(defun tab-places (kind props states context)
+  "(LEFT WIDTH) for each tab, from the start of the strip, and the width of all, two values."
+  (loop with gap = (look-metric context (part-look context kind props states :self) :gap)
+        for tab in (getf props :tabs)
+        for index from 0
+        for left = 0 then (+ left width gap)
+        for width = (tab-width context (part-look context kind props states :tab index) tab)
+        collect (list left width) into places
+        finally (return (values places (if places (+ left width) 0)))))
+
+(defun tab-item (context kind props states index tab rectangle clip)
   "A tab. Its border is the bar under the active one; the text stands above the bar's room."
   (let* ((look (part-look context kind props states :tab index))
          (bar (look-metric context look :border-width)))
     (make-item :tab index rectangle
-               :look (list* :border nil look) :frame t
+               :look (list* :border nil look) :frame t :clip clip
                :content `(,@(when (getf look :border)
                               `((:fill ,(without-top rectangle (- (fourth rectangle) bar))
                                        ,(getf look :border))))
@@ -186,35 +196,29 @@
     (add-insets (list (tab-strip-height context kind props states) 0 0 0)
                 (look-padding context (part-look context kind props states :pane))))
   (:size (width)
-    (let ((gap (look-metric context (part-look context kind props states :self) :gap))
-          (tabs (getf props :tabs)))
-      (insets-size (content-insets kind props states context)
-                   (+ (loop for tab in tabs
-                            for index from 0
-                            sum (tab-width context (part-look context kind props states :tab index)
-                                           tab))
-                      (* gap (max 0 (1- (length tabs))))))))
+         (insets-size (content-insets kind props states context)
+                      (nth-value 1 (tab-places kind props states context))))
   (:items (rectangle)
-    (destructuring-bind (x y width height) rectangle
-      (declare (ignore height))
-      (let* ((strip (part-look context kind props states :self))
-             (line (metric context :line-width))
-             (tall (- (tab-strip-height context kind props states) line)))
-        (append (list (make-item :self nil rectangle
-                                 :look strip
-                                 :content `((:line ,(list x (+ y tall) width line)
-                                                   ,(getf strip :border)))))
-                (loop for tab in (getf props :tabs)
-                      for index from 0
-                      for left = x then (+ left wide (look-metric context strip :gap))
-                      for wide = (tab-width context (part-look context kind props states
-                                                               :tab index)
-                                            tab)
-                      collect (tab-item context kind props states index tab
-                                        (list left y wide tall)))
-                (list (make-item :pane nil
-                                 (inset rectangle
-                                        (content-insets kind props states context)))))))))
+          (destructuring-bind (x y width height) rectangle
+            (declare (ignore height))
+            (multiple-value-bind (places total) (tab-places kind props states context)
+              (let* ((strip (part-look context kind props states :self))
+                     (line (metric context :line-width))
+                     (tall (- (tab-strip-height context kind props states) line))
+                     (clip (when (> total width) (list (list x y width (+ tall line)) 0))))
+                (append (list (make-item :self nil rectangle
+                                         :look strip
+                                         :content `((:line ,(list x (+ y tall) width line)
+                                                           ,(getf strip :border)))))
+                        (loop for tab in (getf props :tabs)
+                              for (left wide) in places
+                              for index from 0
+                              collect (tab-item context kind props states index tab
+                                                (list (- (+ x left) (getf states :strip 0)) y wide tall)
+                                                clip))
+                        (list (make-item :pane nil
+                                         (inset rectangle
+                                                (content-insets kind props states context))))))))))
 
 ;;; ---- split ----
 

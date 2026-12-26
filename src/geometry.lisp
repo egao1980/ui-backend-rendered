@@ -85,19 +85,20 @@ at the width it has now. A text that is as large as the one before is no new lay
   (let ((stage (backend-stage backend)))
     (forget-places backend)
     (multiple-value-bind (width height) (window-room backend window)
-      (let ((box (make-window-box backend window height)))
-        (flet ((form ()
-                 (list window (backend-context backend) width height (box-form backend box))))
-          (unless (equal (form) (stage-form stage))
-            (let ((tree (ensure-tree backend window box width height)))
-              (layout:layout-tree-follow tree box)
-              (layout:layout-tree-resize tree width height)
-              (scroll-tree backend)
-              (count-one backend :layouts)
-              (update-tree tree)
-              ;; the form of the next time, with the widths texts have from now on
-              (place-all backend window)
-              (setf (stage-form stage) (form)))))))
+      (let ((box (make-window-box backend window height))
+            (room (list window (backend-context backend) width height)))
+        ;; in a room of another size there is nothing to compare
+        (unless (and (equal room (first (stage-form stage)))
+                     (equal (box-form backend box) (second (stage-form stage))))
+          (let ((tree (ensure-tree backend window box width height)))
+            (layout:layout-tree-follow tree box)
+            (layout:layout-tree-resize tree width height)
+            (scroll-tree backend)
+            (count-one backend :layouts)
+            (update-tree tree)
+            ;; the form of the next time, with the widths texts have from now on
+            (place-all backend window)
+            (setf (stage-form stage) (list room (box-form backend box)))))))
     (setf (stage-stale-p stage) nil)))
 
 ;;; ---- scrolling ----
@@ -129,6 +130,10 @@ at the width it has now. A text that is as large as the one before is no new lay
         for keys = (layout:box-keys (layout:box-children box))
         do (setf box (elt (layout:box-children box) (position key keys :test #'equal)))
         finally (return (layout:box-scroll box))))
+
+(defun scrolls-children-p (native)
+  "True for what scrolls the natives in it, and not rows of its own."
+  (or (native-viewport-path native) (eq (native-kind native) :menu)))
 
 (defun held-offset (native)
   "NATIVE's offset held to what there is to scroll."
@@ -171,6 +176,23 @@ when there is room only there, and inside the rectangle WINDOW."
           (values (snap context (clamp x left (max left (- (+ left room-x) wide))))
                   (snap context (clamp at top (max top (- (+ top room-y) high))))))))))
 
+(defun drop-down (anchor size window least context)
+  "The rectangle of an open list of SIZE at ANCHOR in the rectangle WINDOW: below it, or
+above it when it fits only there. When it fits on neither side it is on the one with more
+room and as high as that, but LEAST high."
+  (destructuring-bind (x y width height) anchor
+    (declare (ignore width))
+    (destructuring-bind (left top room-x room-y) window
+      (destructuring-bind (wide high) size
+        (let* ((below (- (+ top room-y) (+ y height)))
+               (above (- y top))
+               (up (and (> high below) (or (>= above high) (> above below))))
+               (shown (min high (max least (if up above below)))))
+          (list (snap context (clamp x left (max left (- (+ left room-x) wide))))
+                (clamp (if up (- y shown) (+ y height))
+                       top (max top (- (+ top room-y) shown)))
+                wide shown))))))
+
 (defun place-in-the-middle (size window context)
   (destructuring-bind (left top room-x room-y) window
     (destructuring-bind (wide high) size
@@ -200,6 +222,8 @@ when there is room only there, and inside the rectangle WINDOW."
             (setf (native-viewport native) (rectangle-at path)
                   (native-extent native) (layout:layout-tree-extent tree path))
             (set-own-viewport backend native)))
+      (when (and (eq (native-kind native) :tabs) (native-rectangle native))
+        (place-strip backend native))
       (dolist (child (flow-children native))
         (place backend child dx dy)))))
 
@@ -211,6 +235,23 @@ when there is room only there, and inside the rectangle WINDOW."
                   (native-given native) (native-rectangle native) (backend-context backend)))
     (setf (native-viewport native) viewport
           (native-extent native) (when viewport (list width height)))))
+
+(defun place-strip (backend native)
+  "Tabs that do not fit beside each other scroll. The active one comes into view when it is
+another or the room is; in between the wheel moves them."
+  (multiple-value-bind (places total)
+      (tab-places :tabs (widget-props (backend-run backend) native) (native-given native)
+                  (backend-context backend))
+    (let* ((room (third (native-rectangle native)))
+           (limit (max 0 (- total room)))
+           (active (nth (active-tab (widget-props (backend-run backend) native)) places))
+           (strip (or (view native :strip) 0)))
+      (unless (or (null active) (equal (list active room) (view native :strip-shows)))
+        (destructuring-bind (left width) active
+          (setf strip (min left (max strip (- (+ left width) room)))
+                (view native :strip-shows) (list active room))))
+      (setf (view native :strip) (clamp strip 0 limit)
+            (native-strip native) (when (plusp limit) limit)))))
 
 (defun place-float (backend native window)
   "Lay NATIVE, a float at the corner, at its place in the rectangle WINDOW."
@@ -226,26 +267,58 @@ when there is room only there, and inside the rectangle WINDOW."
         (place backend native x y)))))
 
 (defun place-menu-list (backend menu window)
-  "Lay the open list of MENU under its title, or under what a context menu was opened on;
-that of a menu in a list beside its line."
-  (let* ((stage (backend-stage backend))
+  "Lay the open list of MENU under its title, or at what a context menu was opened on; that
+of a menu in a list beside its line. Items without room are scrolled."
+  (let* ((stage (backend-stage backend)) (context (backend-context backend))
          (path (menu-list-path menu))
-         (found (and path (layout:layout-tree-rectangle (stage-tree stage) path)))
+         (size (cddr (and path (layout:layout-tree-rectangle (stage-tree stage) path))))
          (outer (ancestor menu '(:menu)))
-         (anchor (native-rectangle (or (and (null outer) (stage-menu-anchor stage)) menu))))
-    (when (and found anchor)
-      (when outer
-        (setf anchor (list (+ (first anchor) (third anchor)) (second anchor) 0 0)))
-      (multiple-value-bind (x y)
-          (place-under anchor (cddr found) window 0 (backend-context backend))
-        (setf (native-list menu) (list* x y (cddr found)))
+         (asked-on (and (null outer) (stage-menu-anchor stage)))
+         (anchor (native-rectangle (or asked-on menu)))
+         (insets (menu-list-insets context)))
+    (when (and size anchor)
+      (let ((list (if (or outer asked-on)
+                      (let ((size (list (first size) (min (second size) (fourth window)))))
+                        (multiple-value-bind (x y)
+                            (place-under (if outer
+                                             (list (+ (first anchor) (third anchor))
+                                                   (second anchor) 0 0)
+                                             anchor)
+                                         size window 0 context)
+                          (list* x y size)))
+                      (drop-down anchor size window
+                                 (+ (inset-height insets)
+                                    (look-metric context (look context :menu-item) :height))
+                                 context))))
+        (setf (native-list menu) list
+              (native-viewport menu) (inset list insets)
+              (native-extent menu) (list (third (native-viewport menu))
+                                         (- (second size) (inset-height insets))))
         (dolist (item (flow-children menu))
-          (place backend item x y))))))
+          (place backend item (first list) (- (second list) (second (offset menu)))))))))
 
 (defun menu-list-path (menu)
   "The path of the box of MENU's open list: the parent of its first item's."
   (let ((item (first (flow-children menu))))
     (when item (butlast (native-path item)))))
+
+(defun place-option-list (backend native window)
+  "Lay the open options of NATIVE, a select or a combobox, at its control."
+  (let* ((context (backend-context backend)) (kind (native-kind native))
+         (props (widget-props (backend-run backend) native))
+         (look (part-look context kind props '() :list))
+         (control (nth-value 1 (field-bands kind props (native-given native)
+                                            (native-rectangle native) context)))
+         (natural (option-list-rectangle kind props '() control context))
+         (list (drop-down control (cddr natural) window
+                          (+ (metric context :control)
+                             (inset-height (frame-insets context look)))
+                          context)))
+    (multiple-value-bind (viewport extent)
+        (option-viewport context look list (all-rows kind props))
+      (setf (native-list native) list
+            (native-viewport native) viewport
+            (native-extent native) (list (third viewport) extent)))))
 
 (defun place-all (backend window)
   "Every native of WINDOW gets its place; what does not show has none."
@@ -261,7 +334,10 @@ that of a menu in a list beside its line."
         (dolist (float (shown-floats window))
           (place-float backend float whole))
         (dolist (menu (open-menus stage))
-          (place-menu-list backend menu whole))))))
+          (place-menu-list backend menu whole))
+        (let ((native (stage-open-list stage)))
+          (when (and native (native-rectangle native))
+            (place-option-list backend native whole)))))))
 
 (defun shown-windows (stage)
   "The windows that can be shown, in the order of the tree."
@@ -286,3 +362,62 @@ what is in the viewport but solves nothing."
       (when (hold-offsets backend)
         (when (scroll-tree backend) (update-tree (stage-tree stage)))
         (place-all backend window)))))
+
+;;; ---- what is seen of it ----
+
+(defun scrolled-by-p (child native)
+  "True when CHILD is in what NATIVE scrolls: the menu bar of a window is not."
+  (let ((outer (native-viewport-path native)) (path (native-path child)))
+    (and outer path (eql (mismatch outer path :test #'equal) (length outer)))))
+
+(defun visible-part (backend native)
+  "NATIVE's rectangle as its containers and the window clip it, or NIL."
+  (loop with visible = (native-rectangle native)
+        for child = native then parent
+        for parent = (and visible (not (float-p child)) (native-parent child))
+        while parent
+        do (when (and (native-viewport parent)
+                      (or (eq (native-kind parent) :menu) (scrolled-by-p child parent)))
+             (setf visible (meet visible (native-viewport parent))))
+        finally (let ((window (stage-window (backend-stage backend))))
+                  (return (and visible window (native-rectangle window)
+                               (meet visible (native-rectangle window)))))))
+
+(defun windowed-p (native)
+  "True for a collection that stands for more rows than are mounted."
+  (and (eq (native-kind native) :collection) (ranged-p native)
+       (not (eq (prop native :direction) :horizontal))))
+
+(defun row-pitch (backend native)
+  "How far a row of the collection NATIVE is below the one before: as its first mounted one."
+  (let* ((context (backend-context backend))
+         (first (second (first (numbered-children native))))
+         (rectangle (and first (native-rectangle first))))
+    (+ (if rectangle (fourth rectangle) (metric context :control))
+       (gap-of (make-plan backend context) native))))
+
+(defun missing-rows (backend native)
+  "(INDEX RECTANGLE) for each row in view of the collection NATIVE that is not mounted."
+  (let ((visible (visible-part backend native))
+        (gap (gap-of (make-plan backend (backend-context backend)) native))
+        (pitch (row-pitch backend native)) (missing '()))
+    (when visible
+      (destructuring-bind (x y width height) (native-rectangle native)
+        (declare (ignore height))
+        (flet ((between (index count top)
+                 (multiple-value-bind (first end)
+                     (visible-rows (fourth visible) pitch count (- (second visible) top))
+                   (loop for at from first below end
+                         do (push (list (+ index at)
+                                        (list x (+ top (* at pitch)) width (- pitch gap)))
+                                  missing)))))
+          (multiple-value-bind (rows total) (numbered-children native)
+            (loop with next = 0 and top = y
+                  for (index child) in rows
+                  for rectangle = (native-rectangle child)
+                  do (between next (- index next) top)
+                     (when rectangle
+                       (setf top (+ (second rectangle) (fourth rectangle) gap)))
+                     (setf next (1+ index))
+                  finally (between next (- total next) top))))))
+    (nreverse missing)))

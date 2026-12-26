@@ -66,44 +66,58 @@
 
 ;;; ---- a list of options under its field ----
 
-(defun option-rows (context look list count)
-  "The rectangles of COUNT rows inside the frame LIST."
-  (destructuring-bind (x y width height) (inset list (frame-insets context look))
-    (declare (ignore height))
-    (loop with row = (metric context :control)
-          with step = (+ row (look-metric context look :gap))
-          for index below count
-          collect (list x (+ y (* index step)) width row))))
+(defun option-viewport (context look list count)
+  "What scrolls inside the frame LIST of COUNT options: the rectangle, the height of all of
+them, and how far each is below the one before, three values."
+  (let ((row (metric context :control)) (gap (look-metric context look :gap)))
+    (values (inset list (frame-insets context look))
+            (+ (* count row) (* (max 0 (1- count)) gap))
+            (+ row gap))))
 
 (defun option-list-rectangle (kind props states control context)
-  "The frame of the open list: under the control, or above it when :OPEN is :ABOVE."
-  (let* ((look (part-look context kind props states :list))
-         (count (length (getf props :options)))
-         (height (+ (* count (metric context :control))
-                    (* (max 0 (1- count)) (look-metric context look :gap))
-                    (inset-height (frame-insets context look)))))
-    (destructuring-bind (x y width own) control
-      (list x (if (eq (getf states :open) :above) (- y height) (+ y own)) width height))))
+  "The frame of the open list: :LIST of STATES, which a run knows to fit its window, else
+with all options under the control, or above it when :OPEN is :ABOVE."
+  (or (getf states :list)
+      (let* ((look (part-look context kind props states :list))
+             (height (+ (nth-value 1 (option-viewport context look '(0 0 0 0)
+                                                      (all-rows kind props)))
+                        (inset-height (frame-insets context look)))))
+        (destructuring-bind (x y width own) control
+          (list x (if (eq (getf states :open) :above) (- y height) (+ y own)) width height)))))
+
+(defun option-item (kind props states context index row clip)
+  "The option at INDEX in the open list."
+  (let ((look (part-look context kind props states :option index))
+        (option (row-datum kind props index)))
+    (if option
+        (make-item :option index row
+                   :look look :frame t :layer :float :clip clip
+                   :content `((:text ,(inset row (sides-only (look-padding context look)))
+                                     ,(option-text option) ,look)))
+        (missing-row-item context :option index row clip :float))))
 
 (defun option-items (kind props states control context)
+  "The open list: its frame, the options that show, and a scroll bar when not all do."
   (let* ((look (part-look context kind props states :list))
          (list (option-list-rectangle kind props states control context))
+         (count (all-rows kind props))
          ;; the highlighted option looks as if the pointer were on it
          (states (if (getf states :option)
                      (list* :hover (list :option (getf states :option)) states)
                      states)))
-    (cons (make-item :list nil list :look look :frame t :layer :float)
-          (loop for option in (getf props :options)
-                for index from 0
-                for row in (option-rows context look list (length (getf props :options)))
-                for its-look = (part-look context kind props states :option index)
-                collect (make-item :option index row
-                                   :look its-look :frame t :layer :float
-                                   :content `((:text ,(inset row (sides-only
-                                                                  (look-padding context
-                                                                                its-look)))
-                                                     ,(shown (option-label option))
-                                                     ,its-look)))))))
+    (multiple-value-bind (viewport extent step) (option-viewport context look list count)
+      (destructuring-bind (x y width height) viewport
+        (let ((offset (row-offset states height extent))
+              (clip (when (plusp (offset-limit height extent)) (list viewport 0))))
+          (multiple-value-bind (first end) (visible-rows height step count offset)
+            (append
+             (list (make-item :list nil list :look look :frame t :layer :float))
+             (loop for index from first below end
+                   collect (option-item kind props states context index
+                                        (list x (- (+ y (* index step)) offset) width
+                                              (metric context :control))
+                                        clip))
+             (bar-items context viewport extent offset :layer :float))))))))
 
 (define-widget (:select-input :combobox) (kind props states context)
   (:size (width) (field-size kind props states context))
@@ -253,10 +267,7 @@
                       (text-width context (part-look context kind props states :hint)
                                   (hint-text props))
                       (+ box (look-metric context look :gap)
-                         (or (widest context look (mapcar (lambda (option)
-                                                            (shown (option-label option)))
-                                                          options))
-                             0))))
+                         (widest context look options 'option-text))))
               (+ (inset-height insets) (reduce #'+ heights)
                  (* gap (max 0 (1- (length heights))))))))
   (:items (rectangle)

@@ -30,20 +30,37 @@
             (top-band inside header) (without-top inside header)
             (without-top rectangle (+ caption (fourth frame))))))
 
+(defparameter +sampled-rows+ (* 4 100)
+  "The rows a table's columns are measured from. All of them up to this number.")
+
+(defun sampled-rows (rows)
+  "ROWS, or of more than +SAMPLED-ROWS+ that many, spread evenly from the first to the last."
+  (let ((count (length rows)))
+    (if (<= count +sampled-rows+)
+        rows
+        (loop with all = (coerce rows 'vector)
+              for index below +sampled-rows+
+              collect (aref all (floor (* index (1- count)) (1- +sampled-rows+)))))))
+
 (defun natural-columns (context props)
   "The width of each column's widest cell or header, with its padding."
   (let* ((header (look context :table-header))
          (cell (look context :table-cell))
          (header-pad (inset-width (look-padding context header)))
-         (cell-pad (inset-width (look-padding context cell))))
-    (loop for column in (getf props :columns)
-          for index from 1
-          collect (reduce #'max (getf props :rows)
-                          :key (lambda (row)
-                                 (+ cell-pad (text-width context cell (shown (nth index row)))))
-                          :initial-value (+ header-pad
-                                            (text-width context header
-                                                        (shown (getf column :header))))))))
+         (cell-pad (inset-width (look-padding context cell)))
+         (columns (getf props :columns))
+         (rows (getf props :rows)))
+    (kept (context rows :columns columns)
+          (loop with sample = (sampled-rows rows)
+                for column in columns
+                for index from 1
+                collect (reduce #'max sample
+                                :key (lambda (row)
+                                       (+ cell-pad
+                                          (text-width context cell (shown (nth index row)))))
+                                :initial-value (+ header-pad
+                                                  (text-width context header
+                                                              (shown (getf column :header)))))))))
 
 (defun column-edges (context props left width)
   "The left edge of each column, and the right edge of the last. Room to spare is shared
@@ -83,7 +100,7 @@ equally; with too little every column gives up the same part of its width."
                   ;; right after the text, in the padding when there is no more room
                   (let* ((wide (look-metric context look :arrow-size))
                          (high (snap context (/ wide 2)))
-                         (gap (metric context :line-width))
+                         (gap (* 2 (metric context :line-width)))
                          (at (if (eq (column-align column) :start)
                                  (+ (first room) width gap)
                                  (+ (first room) (third room) gap))))
