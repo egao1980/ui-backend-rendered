@@ -1,0 +1,178 @@
+(in-package #:ui-backend-rendered/tests)
+
+;;; The rule set judged straight on logic-protocol, with no backend. The rules are
+;;; specification and are there from the start, so the cases of this file pass on the
+;;; stubs; they hold the file to what the contract says.
+
+(defparameter +tree+
+  ;; (HANDLE KIND PARENT), the position is the handle
+  '((1 :window nil)
+    (2 :menu-bar 1) (3 :menu 2) (4 :menu-item 3) (5 :menu 2) (6 :menu-item 5)
+    (7 :button 1) (8 :text-input 1) (9 :table 1) (10 :select-input 1)
+    (11 :split 1) (12 :button 11)
+    (13 :scroll 1) (14 :link 13) (15 :text 13)
+    (16 :details 1) (17 :button 16)
+    (18 :button 1)
+    (19 :menu 1) (20 :menu-item 19)
+    (21 :slider 1)
+    (30 :window nil) (31 :button 30) (32 :menu-bar 30) (33 :menu 32) (34 :menu-item 33)))
+
+(defun node-facts (rows)
+  (loop for (h kind parent) in rows
+        append (list `(:node ,h ,kind) `(:visible ,h) `(:position ,h ,h))
+        when parent collect `(:child ,parent ,h)
+        ;; the button 18 is disabled
+        unless (eql h 18) collect `(:enabled ,h)))
+
+(defparameter +scene+
+  (append (node-facts +tree+)
+          '((:current 1) (:shortcut 4 "Ctrl+s") (:shortcut 34 "Ctrl+z") (:subscribed "Ctrl+k")
+            (:scrollable 1) (:scrollable 13) (:resizable 11) (:context-menu 13 "ctx"))))
+
+(defparameter +dialog+ (append (node-facts '((40 :dialog 1) (41 :button 40)))
+                               '((:modal-node 40) (:dismiss 40 :request))))
+(defparameter +popover+ (append (node-facts '((40 :popover 1) (41 :button 40)))
+                                '((:dismiss 40 :any))))
+
+(defun judge (facts pattern)
+  (logic:query (logic:make-program :rules (core:rendered-rules)) pattern
+               :assume (append +scene+ facts)))
+
+(defun intent (facts)
+  "(RANK ACTION HANDLE) of the lowest rank, or NIL."
+  (let ((answers (loop for answer in (judge facts '(:intent ?r ?a ?h))
+                       collect (mapcar #'cdr answer))))
+    (when answers
+      (let* ((rank (reduce #'min answers :key #'first))
+             (best (remove rank answers :key #'first :test-not #'eql)))
+        (assert (= (length best) 1) () "one intent per rank: ~S" best)
+        (first best)))))
+
+(deftest-parametrize an-event-is-judged
+    ((title facts expected)
+     ("Enter on a button" '((:key "Enter") (:focus 7)) '(20 :click 7))
+     ("Space on a button" '((:key "Space") (:plain 1) (:focus 7)) '(20 :click 7))
+     ("Space on a link does nothing" '((:key "Space") (:plain 1) (:focus 14)) nil)
+     ("Tab" '((:key "Tab") (:focus 7)) '(50 :focus-next 0))
+     ("F6" '((:key "F6")) '(50 :window-next 0))
+     ("F6 under a modal dialog" (append +dialog+ '((:key "F6"))) nil)
+     ("Tab under a modal dialog" (append +dialog+ '((:key "Tab"))) '(50 :focus-next 0))
+     ("a menu item's shortcut" '((:key "Ctrl+s")) '(30 :click 4))
+     ("under a modal dialog" (append +dialog+ '((:key "Ctrl+s"))) nil)
+     ("of another window" '((:key "Ctrl+z")) nil)
+     ("a subscribed shortcut" '((:key "Ctrl+k")) '(40 :shortcut 0))
+     ("the arrow on a slider" '((:key "ArrowRight") (:focus 21)) '(20 :step-up 21))
+     ("the arrow on a resizable split" '((:key "ArrowRight") (:focus 11)) '(20 :step-up 11))
+     ("Escape while dragging" '((:key "Escape") (:focus 21) (:captured 21 :thumb))
+      '(10 :release 21))
+     ("a letter in a text field" '((:key "a") (:plain 1) (:focus 8)) '(60 :edit 8))
+     ("Backspace in a text field" '((:key "Backspace") (:focus 8)) '(60 :edit 8))
+     ("copy" '((:key "Ctrl+c") (:focus 8)) '(20 :copy 8))
+     ("Home in a text field" '((:key "Home") (:focus 8)) '(20 :caret-first 8))
+     ("PageDown scrolls the viewport of the focus" '((:key "PageDown") (:focus 14))
+      '(45 :scroll-page-down 13))
+     ("or the window's" '((:key "PageDown") (:focus 7)) '(45 :scroll-page-down 1))
+     ("or, with no focus, that of the surface on top" '((:key "PageDown"))
+      '(46 :scroll-page-down 1))
+     ("PageDown in a table moves its row" '((:key "PageDown") (:focus 9))
+      '(20 :row-page-down 9))
+     ("the arrow in a closed select" '((:key "ArrowDown") (:focus 10)) '(20 :option-next 10))
+     ("in an open one" '((:key "ArrowDown") (:focus 10) (:list-open 10))
+      '(19 :option-next 10))
+     ("Enter in an open one" '((:key "Enter") (:focus 10) (:list-open 10))
+      '(19 :choose-option 10))
+     ("Escape in an open one" '((:key "Escape") (:focus 10) (:list-open 10))
+      '(19 :close-list 10))
+     ("Escape in an open menu" '((:key "Escape") (:open 3) (:focus 4)) '(25 :close-menu 3))
+     ("the arrow in an open menu" '((:key "ArrowDown") (:open 3) (:focus 4))
+      '(25 :focus-next 3))
+     ("Escape on a dialog" (append +dialog+ '((:key "Escape"))) '(26 :close 40))
+     ("Escape on a popover" (append +popover+ '((:key "Escape"))) '(26 :close 40))
+     ("Escape on nothing" '((:key "Escape")) nil)
+     ("the context menu by key" '((:key "Shift+F10") (:focus 14)) '(22 :context-menu 13))
+     ("a click on a button" '((:pointer :click :self 7)) '(20 :click 7))
+     ("on a disabled one" '((:pointer :click :self 18)) nil)
+     ("on one behind a modal dialog" (append +dialog+ '((:pointer :click :self 7))) nil)
+     ("on one in the dialog" (append +dialog+ '((:pointer :click :self 41))) '(20 :click 41))
+     ("a press on the select's arrow does nothing yet" '((:pointer :press :arrow 10)) nil)
+     ("a click there opens the list" '((:pointer :click :arrow 10)) '(20 :open-list 10))
+     ("a press outside an open list" '((:pointer :press :self 7) (:list-open 10))
+      '(15 :close-list 10))
+     ("a press outside an open menu" '((:pointer :press :self 7) (:open 3))
+      '(15 :close-menu 3))
+     ("a press inside it" '((:pointer :press :self 4) (:open 3)) nil)
+     ("a move to the next menu of the bar" '((:pointer :move :self 5) (:open 3))
+      '(14 :open-menu 5))
+     ("with no menu open" '((:pointer :move :self 5)) nil)
+     ("a press on a menu of the bar" '((:pointer :press :self 3)) '(20 :open-menu 3))
+     ("a press outside a popover" (append +popover+ '((:pointer :press :self 7)))
+      '(15 :close 40))
+     ("a press inside it" (append +popover+ '((:pointer :press :self 41))) nil)
+     ("a press outside a :request dialog" (append +dialog+ '((:pointer :press :self 7))) nil)
+     ("a press on a slider's thumb" '((:pointer :press :thumb 21)) '(20 :grab 21))
+     ("on a scroll bar's thumb" '((:pointer :press :scroll-thumb 13)) '(20 :grab 13))
+     ("on its track" '((:pointer :press :track 13)) '(20 :page-track 13))
+     ("the wheel over a text in a viewport" '((:pointer :wheel :self 15))
+      '(45 :scroll-wheel 13))
+     ("the wheel over a disabled button" '((:pointer :wheel :self 18)) '(45 :scroll-wheel 1))
+     ("the wheel behind a modal dialog" (append +dialog+ '((:pointer :wheel :self 15))) nil)
+     ("a right click under a context menu" '((:pointer :context :self 14))
+      '(22 :context-menu 13))
+     ("a right click elsewhere" '((:pointer :context :self 7)) nil)
+     ("a drag of a child of a draggable" '((:pointer :drag :self 14) (:draggable 13))
+      '(20 :drag 13))
+     ("a drop on a child of a target" '((:pointer :drop :self 14) (:drop-target 13))
+      '(20 :drop 13))
+     ("a table's header" '((:pointer :click :header 9)) '(20 :sort 9))
+     ("a table's row" '((:pointer :click :row 9)) '(20 :select 9))
+     ("a table's row twice" '((:pointer :double :row 9)) '(20 :activate 9)))
+  (testing title
+    (ok (equal (intent facts) expected) title)))
+
+(deftest-parametrize the-surface-on-top
+    ((title facts top modal)
+     ("the window" '() 1 nil)
+     ("a modal dialog" +dialog+ 40 t)
+     ("a popover does not cover the window" +popover+ 1 nil)
+     ("an alert over a dialog" (append +dialog+ (node-facts '((50 :alert 1)))) 50 t)
+     ("a chooser over a dialog" (append +dialog+ (node-facts '((50 :file-chooser 1)))) 50 t)
+     ("an open menu" '((:open 3)) 3 nil)
+     ("two dialogs: the later one"
+      (append +dialog+ (node-facts '((50 :dialog 1))) '((:modal-node 50))) 50 t))
+  (testing title
+    (ok (equal (judge facts '(:top ?h)) `(((?h . ,top)))) "one surface on top")
+    (ok (eq (and (judge facts '(:modal 1)) t) modal) "modal or not")))
+
+(deftest-parametrize the-focus-order
+    ((title facts expected)
+     ("the window: no hidden, disabled or closed node, the resizable split" '()
+      '(7 8 9 10 11 12 14 16 21))
+     ("an open details" '((:expanded 16)) '(7 8 9 10 11 12 14 16 17 21))
+     ("a modal dialog traps it" +dialog+ '(41))
+     ("a popover joins it" +popover+ '(7 8 9 10 11 12 14 16 21 41))
+     ("an open menu" '((:open 3)) '(4))
+     ("an alert is one stop" (node-facts '((50 :alert 1))) '(50)))
+  (testing title
+    (ok (equal (sort (mapcar (lambda (answer) (cdr (assoc '?h answer)))
+                             (judge facts '(:focus-order ?n ?h)))
+                     #'<)
+               expected))))
+
+(deftest-parametrize the-cursor-shape
+    ((title facts expected)
+     ("over a button" '((:pointer :move :self 7)) '(:pointer))
+     ("over a disabled one" '((:pointer :move :self 18)) '())
+     ("over a field's text" '((:pointer :move :text 8)) '(:text))
+     ("over a divider" '((:pointer :move :divider 11)) '(:resize))
+     ("over a text" '((:pointer :move :self 15)) '()))
+  (testing title
+    (ok (equal (mapcar #'cdar (judge facts '(:cursor-shape ?s))) expected))))
+
+(deftest a-binding-is-a-fact
+  (let ((program (logic:make-program
+                  :rules (append (core:rendered-rules)
+                                 '((logic:rule (:binding :button "F2" :click)))))))
+    (ok (equal (logic:query program '(:intent ?r ?a ?h)
+                            :assume (append +scene+ '((:key "F2") (:focus 7))))
+               '(((?r . 20) (?a . :click) (?h . 7))))))
+  (ok (not (eq (core:rendered-rules) (core:rendered-rules))) "a fresh list each time"))
