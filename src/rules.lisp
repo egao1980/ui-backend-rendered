@@ -189,7 +189,7 @@
     :value-first :value-last :grab :edit)
   "What a read-only field does not do. The caret, the selection and the focus stay.")
 
-(defparameter +row-actions+ '(:select :activate :choose-option :toggle-row)
+(defparameter +row-actions+ '(:select :activate :choose-option :toggle-row :expand)
   "What needs a row or an option that is enabled and mounted.")
 
 (defparameter +derivations+

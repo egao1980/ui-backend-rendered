@@ -281,7 +281,8 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
 (defun rendered-explain (run event)
   "What EVENT would do and why, and nothing is done: a plist of :INTENT (RANK ACTION
 KEY-PATH) and :PROOF, or with no intent of :BLOCKED, rows (REASON PROOF) for the reasons :OFF,
-:HIDDEN and :MODAL that hold of the target. The app is the key path NIL."
+:HIDDEN, :READ-ONLY, :ROW-OFF (the row or option is disabled or not mounted) and :MODAL that
+hold of the target. The app is the key path NIL."
   (ui:check-ui-thread run 'rendered-explain)
   (check-event event)
   (let ((backend (run-backend run)))

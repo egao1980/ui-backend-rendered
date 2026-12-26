@@ -138,7 +138,8 @@ those of another page, stay."
 (defun toggle-item (backend native row open)
   "Open or close the item in ROW of a tree. The event is the item's own."
   (let ((item (row-native native row)))
-    (when (and item (or (native-children item) (prop item :on-toggle))
+    (when (and item (native-enabled-p item)
+               (or (native-children item) (prop item :on-toggle))
                (not (eq (and (prop item :expanded) t) open)))
       (send backend item :toggle open)
       (progn

@@ -249,6 +249,16 @@
       (ok (equal (press run "Ctrl+a") `((,path :select ,keys))))
       (ok (equal (click run path :part :row :index 1) `((,path :select ,(list (first keys)))))))))
 
+(deftest-parametrize a-disabled-item-does-not-turn
+    ((expanded) (nil) (t))
+  (let* ((run (start (window-of (ui:tree (list (ui:tree-item "A" (list (ui:tree-item "B" '() :key "b"))
+                                                             :initial-expanded expanded
+                                                             :on-toggle :t :enabled nil :key "a"))
+                                         :key "x"))))
+         (path (of '("x"))))
+    (ok (null (press run "Tab" (if expanded "ArrowLeft" "ArrowRight"))))
+    (ok (null (click run path :part :toggle :index 0)))))
+
 (deftest-parametrize a-disabled-row-looks-disabled
     ((kind rows) (:listbox '(:options ("A" "B"))) (:tree '(:items (("A" 1 nil) ("B" 1 nil)))))
   (flet ((picture-with (&rest props)
