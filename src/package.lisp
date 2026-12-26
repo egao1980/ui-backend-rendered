@@ -17,6 +17,7 @@
    #:rendered-host #:host-capabilities #:host-request-redraw #:host-set-cursor
    #:host-clipboard-text #:host-scale-factor #:host-appearance #:host-theme #:host-measurer
    #:host-place-input-method
+   #:host-platform
    #:recording-host #:make-recording-host #:recording-host-calls #:reset-recording-host
    ;; a run: input, picture, and what an agent or a test reads
    #:rendered-input #:rendered-explain

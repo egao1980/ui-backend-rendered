@@ -31,7 +31,7 @@
   (let ((stage (backend-stage backend))
         (handle (native-handle native)) (kind (native-kind native))
         (menu (menu-of backend native))
-        (chord (and (prop native :shortcut) (canvas:key-chord-p (prop native :shortcut)))))
+        (chord (host-chord (rendered-backend-host backend) (prop native :shortcut))))
     (flet ((when-true (test relation) (when test (list (list relation handle)))))
       (append
        (list (list :node handle kind) (list :position handle position))
@@ -51,7 +51,7 @@
        (when-true (scrolls-p native) :scrollable)
        (when-true (native-strip native) :wide-strip)
        (when-true (prop native :read-only) :read-only)
-       (when-true (and (eq kind :split) (prop native :on-change)) :resizable)
+       (when-true (and (eq kind :split) (or (prop native :on-change) (prop native :initial-position))) :resizable)
        (when menu (list (list :context-menu handle (native-handle menu))))
        (when-true (prop native :drag) :draggable)
        (when-true (and (prop native :on-drop) (not (eq kind :window))) :drop-target)))))
@@ -66,7 +66,7 @@
       (mapc #'add (stage-roots stage)))
     (loop for (kind chord) in (stage-subscriptions stage)
           when (eq kind :shortcut)
-            do (push (list :subscribed (canvas:key-chord-p chord)) facts))
+            do (push (list :subscribed (host-chord (rendered-backend-host backend) chord)) facts))
     facts))
 
 (defun update-facts (backend)
@@ -114,13 +114,17 @@
     (and index (row-barred-p backend native index))))
 
 (defun standing-facts (backend)
-  "What changes too often to be kept in the program: the focus, its cursor, and a grab."
-  (let* ((stage (backend-stage backend)) (focus (stage-focus stage)) (grab (stage-grab stage)))
+  "What changes too often to be kept in the program: the focus, its cursor, and what holds
+the pointer."
+  (let* ((stage (backend-stage backend)) (focus (stage-focus stage)) (grab (stage-grab stage))
+         (dragging (stage-dragging stage)))
     (append (when focus (list (list :focus (native-handle focus))))
             (when (and focus (cursor-off-p backend focus))
               (list (list :cursor-off (native-handle focus))))
             (when grab
-              (list (list :captured (native-handle (grab-native grab)) (grab-part grab)))))))
+              (list (list :captured (native-handle (grab-native grab)) (grab-part grab))))
+            (when dragging
+              (list (list :captured (native-handle (row-widget dragging)) :drag))))))
 
 (defun plain-chord-p (chord)
   "True when CHORD would type a character."
@@ -129,16 +133,33 @@
                  chord)))
     (or (= (length key) 1) (string= key "Space"))))
 
-(defun key-facts (chord)
-  (cons (list :key chord) (when (plain-chord-p chord) (list (list :plain 1)))))
+(defun key-facts (backend chord)
+  (let ((focus (stage-focus (backend-stage backend))))
+    (append (list (list :key chord))
+            (when (plain-chord-p chord) (list (list :plain 1)))
+            (when (and focus (member (native-kind focus) '(:listbox :tree)))
+              (let ((row (current-row backend focus)))
+                (when row (row-facts backend (row-native focus row))))))))
+
+(defun row-facts (backend row)
+  "What the rules are told of ROW, the native of one or NIL, for an event about it."
+  (when (and row (native-enabled-p row))
+    (let ((handle (native-handle row)))
+      (cons (list :row (native-handle (row-widget row)) handle)
+            (loop for (name has) in `((:context-menu ,(menu-of backend row))
+                                      (:drag ,(prop row :drag))
+                                      (:on-drop ,(prop row :on-drop)))
+                  when has collect (list :row-has handle name))))))
 
 (defun pointer-facts (backend gesture hit)
   (when hit
     (let* ((native (hit-native hit)) (handle (native-handle native)))
-      (list* (list :pointer gesture (hit-part hit) handle)
-             (when (and (member (hit-part hit) '(:row :option :toggle))
-                        (row-barred-p backend native (hit-index hit)))
-               (list (list :pointed-off handle)))))))
+      (append (list (list :pointer gesture (hit-part hit) handle))
+              (when (and (member (hit-part hit) '(:row :option :toggle))
+                         (row-barred-p backend native (hit-index hit)))
+                (list (list :pointed-off handle)))
+              (when (member gesture '(:context :drag :drop))
+                (row-facts backend (hit-row hit)))))))
 
 (defun judge (backend facts)
   "The intent of the lowest rank for the event FACTS state: (RANK ACTION HANDLE) or NIL. Of

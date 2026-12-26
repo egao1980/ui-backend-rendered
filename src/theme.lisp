@@ -63,6 +63,16 @@ class of the same name. NIL for anything else."
       (:listbox (option-key row))
       (:tree (item-key row)))))
 
+(defun row-number (kind props key)
+  "The number of the row whose ROW-KEY is KEY, or NIL when no such row is given."
+  (let ((at (position key (given-rows kind props) :test #'equal
+                                                  :key (ecase kind
+                                                         (:table #'first) (:listbox #'option-key) (:tree #'item-key))))
+        (indices (getf props :indices)))
+    (cond ((null at) nil)
+          (indices (nth at indices))
+          (t (+ at (or (getf props :offset) 0))))))
+
 (defun row-selected-p (kind props index)
   "True when the row at INDEX is selected; INDEX is NIL for no row in particular."
   (let ((key (and index (row-key kind props index))))

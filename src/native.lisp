@@ -15,8 +15,8 @@
   (plist nil)                           ; WIDGET-PROPS, NIL when it must be made again
   (table nil)                           ; its ROW-TABLE, NIL when it must be made again
   (view '())
-  ;; view state: a plist of :SCROLL (X Y), :ROW, :ROW-ANCHOR, :COLUMN, :OPTION, :ANCHOR,
-  ;; :CARET, :BUTTON, :PATH, :STRIP, :STRIP-SHOWS, :ASKED. It lives as long as the node.
+  ;; view state: a plist of :SCROLL (X Y), :ROW, :ROW-ANCHOR, :ROW-PLACES, :COLUMN, :OPTION,
+  ;; :ANCHOR, :CARET, :BUTTON, :PATH, :STRIP, :STRIP-SHOWS, :ASKED. It lives as long as the node.
   (given '())                           ; states its container gives: :LABEL-WIDTH :TOOLBAR
   (path nil)                            ; of its box; NIL when it has none
   (viewport-path nil)                   ; of the box that scrolls its children, or NIL
@@ -100,21 +100,36 @@ of those the program did not mount."
       (> (or (prop native :total) 0) (length (native-children native)))))
 
 (defun numbered-children (native)
-  "((INDEX CHILD)...) for the children that show, and the number of all rows, two values."
+  "((INDEX CHILD)...) and the number of all rows, two values. When the children are some of
+more rows a hidden one is among them: it is mounted, so it is not missing."
   (let ((children (native-children native)))
     (if (ranged-p native)
         (let ((indices (or (prop native :indices)
                            (loop for nil in children
                                  for index from (or (prop native :offset) 0)
                                  collect index))))
-          (values (loop for child in children
-                        for index in indices
-                        when (native-visible-p child) collect (list index child))
+          (values (mapcar #'list indices children)
                   (max (or (prop native :total) 0)
                        (if indices (1+ (first (last indices))) 0))))
         (let ((shown (remove-if-not #'native-visible-p children)))
           (values (loop for child in shown for index from 0 collect (list index child))
                   (length shown))))))
+
+(defun placed-children (native)
+  "NUMBERED-CHILDREN by their place: a hidden one has none, and those after it close up."
+  (let ((hidden 0))
+    (multiple-value-bind (rows total) (numbered-children native)
+      (let ((placed (loop for (index child) in rows
+                          if (native-visible-p child)
+                            collect (list (- index hidden) child)
+                          else
+                            do (incf hidden))))
+        (values placed (- total hidden))))))
+
+(defun opens-p (item)
+  "True when an item of a tree has rows, or the program may give it some."
+  (or (native-children item) (prop item :on-toggle)
+      (and (prop item :on-range) (not (eql (prop item :total) 0)))))
 
 (defun make-rows (native)
   "The ROW-TABLE of NATIVE: its options, or the items of a tree that are in no closed one."
@@ -129,14 +144,15 @@ of those the program did not mount."
                      (loop for (index child) in rows
                            for child-enabled = (and enabled (prop child :enabled t))
                            do (skip-to index)
-                              (push child natives)
-                              (push number indices)
-                              (unless child-enabled (push number off))
-                              (incf number)
                               (setf next (1+ index))
-                              (when (and (eq (native-kind child) :tree-item)
-                                         (prop child :expanded))
-                                (add child child-enabled)))
+                           when (native-visible-p child)
+                             do (push child natives)
+                                (push number indices)
+                                (unless child-enabled (push number off))
+                                (incf number)
+                                (when (and (eq (native-kind child) :tree-item)
+                                           (prop child :expanded))
+                                  (add child child-enabled)))
                      (skip-to count))))))
       (when (member (native-kind native) '(:listbox :combobox :tree))
         (add native t)))
@@ -153,6 +169,12 @@ of those the program did not mount."
         (nth index (row-table-natives table))
         (let ((at (position index indices)))
           (and at (nth at (row-table-natives table)))))))
+
+(defun row-widget (native)
+  "The widget that draws NATIVE when it is a row, else NATIVE."
+  (if (member (native-kind native) '(:option :tree-item))
+      (ancestor native '(:listbox :tree :combobox))
+      native))
 
 (defun row-path (run native)
   "The keys from the tree NATIVE is an item of down to NATIVE."
@@ -177,12 +199,16 @@ program says of its own children is not what a widget needs."
                            for path = (row-path run row)
                            collect (list (prop row :label) (length path) (prop row :expanded)
                                          :key path
-                                         :leaf (not (or (native-children row)
-                                                        (prop row :on-toggle))))))
+                                         :leaf (not (opens-p row)))))
                (list :options
                      (loop for row in natives
                            collect (cons (ui:ui-handle-key run (native-handle row))
                                          (prop row :label))))))))
+
+(defun host-chord (host chord)
+  "The chord of a key press that CHORD, as a program writes it, stands for on HOST, or NIL."
+  (let ((chord (and chord (canvas:key-chord-p chord))))
+    (and chord (canvas:resolve-key-chord chord (host-platform host)))))
 
 (defun widget-props (run native)
   "The props of NATIVE as a widget takes them: a plist, with its rows as data."
@@ -191,8 +217,10 @@ program says of its own children is not what a widget needs."
             (append
              (when (member (native-kind native) '(:listbox :combobox :tree))
                (row-props run native))
-             (loop for (name . value) in (native-props native)
-                   collect name collect value)))))
+             (loop with host = (rendered-backend-host (ui:ui-run-backend run))
+                   for (name . value) in (native-props native)
+                   collect name
+                   collect (if (and value (eq name :shortcut)) (or (host-chord host value) value) value))))))
 
 (defun key-path (run native)
   "The keys from the root down to NATIVE."

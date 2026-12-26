@@ -5,11 +5,44 @@
 (defun row-total (backend native)
   (all-rows (native-kind native) (props-of backend native)))
 
+(defun follow-row (kind props index key)
+  "The number and the key now of the row that was number INDEX and had KEY, two values: by
+its key, and when it is gone the nearest number."
+  (let ((total (all-rows kind props)))
+    (if (or (null index) (zerop total))
+        (values index key)              ; its row may come back
+        (flet ((key-at (index) (when (< index total) (row-key kind props index))))
+          (let ((index (clamp (or (and key (not (equal key (key-at index)))
+                                       (row-number kind props key))
+                                  index)
+                              0 (1- total))))
+            ;; a row that is not mounted says no key; it is the same one when it is again
+            (values index (or (key-at index) key)))))))
+
+(defun marked-row (backend native mark)
+  "The number of the row MARK is on, or NIL: :ROW, the cursor, or :ROW-ANCHOR, where the
+selection began. Both stay with their rows when the rows change."
+  (let ((props (props-of backend native)) (kind (native-kind native)))
+    (destructuring-bind (&optional known row-key anchor-key) (view native :row-places)
+      (unless (eq props known)
+        (setf (values (view native :row) row-key)
+              (follow-row kind props (view native :row) row-key)
+              (values (view native :row-anchor) anchor-key)
+              (follow-row kind props (view native :row-anchor) anchor-key)
+              (view native :row-places) (list props row-key anchor-key))))
+    (view native mark)))
+
+(defun mark-row (backend native mark index)
+  "Put MARK on the row at INDEX."
+  (marked-row backend native mark)
+  (setf (view native mark) index
+        (nth (if (eq mark :row) 1 2) (view native :row-places))
+        (row-key (native-kind native) (props-of backend native) index)))
+
 (defun current-row (backend native)
   "The row the cursor is on; the first before it was moved. NIL when there are no rows."
-  (let ((total (row-total backend native)))
-    (when (plusp total)
-      (clamp (or (view native :row) 0) 0 (1- total)))))
+  (when (plusp (row-total backend native))
+    (or (marked-row backend native :row) 0)))
 
 (defun show-row (backend native index)
   "Scroll NATIVE by the least that shows the row at INDEX."
@@ -25,8 +58,8 @@
   "Put the cursor on the row at INDEX, held to the rows there are."
   (let ((total (row-total backend native)))
     (when (plusp total)
-      (setf (view native :row) (clamp index 0 (1- total))
-            (view native :column) nil)
+      (mark-row backend native :row (clamp index 0 (1- total)))
+      (setf (view native :column) nil)
       (show-row backend native (view native :row)))))
 
 (defun page-rows (backend native)
@@ -92,9 +125,9 @@ those of another page, stay."
 
 (defun extend-to (backend native index)
   "Select from the row where the selection began to the one at INDEX."
-  (let ((from (or (view native :row-anchor) (current-row backend native))))
+  (let ((from (or (marked-row backend native :row-anchor) (current-row backend native))))
     (move-row backend native index)
-    (setf (view native :row-anchor) from)
+    (mark-row backend native :row-anchor from)
     (ecase (selection-mode native)
       (:none)
       (:single (let ((keys (row-keys backend native (view native :row) (view native :row))))
@@ -110,7 +143,7 @@ those of another page, stay."
           (extend-to backend native row)
           (progn
             (move-row backend native row)
-            (setf (view native :row-anchor) row)
+            (mark-row backend native :row-anchor row)
             (cond ((eq mode :none))
                   ((and (eq mode :multiple)
                         (or (null hit) (member :control (hit-modifiers hit))))
@@ -139,12 +172,11 @@ those of another page, stay."
   "Open or close the item in ROW of a tree. The event is the item's own."
   (let ((item (row-native native row)))
     (when (and item (native-enabled-p item)
-               (or (native-children item) (prop item :on-toggle))
+               (opens-p item)
                (not (eq (and (prop item :expanded) t) open)))
       (send backend item :toggle open)
-      (progn
-        (when open (ask-first-rows backend native item))
-        (touch item))
+      (when open (ask-first-rows backend native item))
+      (touch item)
       t)))
 
 (define-action (:toggle-row) (backend native hit)

@@ -16,7 +16,7 @@
 
 (defun chosen-node-facts (backend run)
   "Rows (KEY-PATH NAME VALUE) for the parent of each CHOOSE that depends on a size."
-  (loop for choice in (ui:ui-choices :run run)
+  (loop for choice in (ui:ui-run-choices run)
         for path = (butlast (getf choice :path))
         for native = (find-native backend (ui:ui-handle run path))
         for rectangle = (and native (native-rectangle native))

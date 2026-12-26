@@ -71,9 +71,11 @@
 
 (defun wanted-range (parent rows page)
   "(PARENT OFFSET COUNT) for ROWS, the places in view of rows of PARENT: these and a page
-before and after them. NIL when nothing is to be asked."
+before and after them. NIL when nothing is to be asked; one that is disabled asks once it is
+enabled."
   (let ((low (reduce #'min rows :key #'second)) (high (reduce #'max rows :key #'second)))
-    (when (and (prop parent :on-range) (notevery #'third rows) (not (asked-p parent low high)))
+    (when (and (prop parent :on-range) (notevery #'third rows) (native-enabled-p parent)
+               (not (asked-p parent low high)))
       (let ((offset (max 0 (- low page))))
         (list parent offset
               (- (min (+ high 1 page) (nth-value 1 (numbered-children parent))) offset))))))

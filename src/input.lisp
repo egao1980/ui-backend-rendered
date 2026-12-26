@@ -68,11 +68,16 @@
 
 ;;; ---- rest: the tooltip ----
 
-(defun tooltip-holder (native)
-  "NATIVE or the nearest above it that has a tooltip."
-  (loop for each = native then (native-parent each)
-        while each
-        unless (blank-p (prop each :tooltip)) return each))
+(defun tooltip-holder (hit)
+  "The native whose tooltip HIT shows: the nearest that has one, from the row HIT is on."
+  (when hit
+    (flet ((has-p (native) (not (blank-p (prop native :tooltip)))))
+      (let ((row (hit-row hit)))
+        (if (and row (has-p row))
+            row
+            (loop for each = (hit-native hit) then (native-parent each)
+                  while each
+                  when (has-p each) return each))))))
 
 (defun hide-tooltip (backend)
   "Hide the tooltip and expect none."
@@ -151,11 +156,16 @@
               (stage-grab stage) nil
               (stage-dragging stage) nil)))))
 
-(defun drag-source (native)
-  "NATIVE or the nearest above it that can be dragged."
-  (loop for each = native then (native-parent each)
-        while each
-        when (prop each :drag) return each))
+(defun left-source-p (pressed hit)
+  "True when the pointer, now at HIT, has left what the hit PRESSED can drag: its row, or the
+node it is on when that or one above it is dragged."
+  (let ((row (hit-row pressed)) (native (hit-native pressed)))
+    (if (and row (prop row :drag))
+        (not (eq row (hit-row hit)))
+        (and (not (and hit (eq (hit-native hit) native)))
+             (loop for each = native then (native-parent each)
+                   while each
+                   thereis (prop each :drag))))))
 
 (defmethod handle-event ((name (eql :pointer-move)) backend &key x y modifiers)
   (let* ((stage (backend-stage backend)) (pressed (stage-pressed stage)))
@@ -163,17 +173,13 @@
     (if (stage-grab stage)
         (funcall (grab-function (stage-grab stage)) x y)
         (let ((hit (find-hit backend x y modifiers)))
-          ;; a press that leaves its node drags what it is in
           (when (and pressed (stage-clicking-p stage) (null (stage-dragging stage))
-                     (drag-source (hit-native pressed))
-                     (not (and hit (eq (hit-native hit) (hit-native pressed)))))
+                     (left-source-p pressed hit))
             (let ((intent (gesture backend :drag pressed)))
               (when (eq (second intent) :drag)
                 (setf (stage-dragging stage) (find-native backend (third intent))))))
           (unless (same-hit-p hit (stage-hover stage))
-            (let ((holder (and hit (tooltip-holder (hit-native hit))))
-                  (before (and (stage-hover stage)
-                               (tooltip-holder (hit-native (stage-hover stage))))))
+            (let ((holder (tooltip-holder hit)) (before (tooltip-holder (stage-hover stage))))
               (setf (stage-hover stage) hit)
               (unless (eq holder before) (expect-tooltip backend holder))
               (show-cursor backend hit)
@@ -195,7 +201,7 @@
 (defmethod handle-event ((name (eql :key)) backend &key chord &allow-other-keys)
   (hide-tooltip backend)
   (let ((*chord* (canvas:key-chord-p chord)))
-    (perform backend (judge backend (key-facts *chord*)) nil)))
+    (perform backend (judge backend (key-facts backend *chord*)) nil)))
 
 (defmethod handle-event ((name (eql :text)) backend &key &allow-other-keys)
   nil)
@@ -269,7 +275,7 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
              (let ((hit (find-hit backend x y modifiers)))
                (values (pointer-facts backend gesture hit) (and hit (hit-native hit))))))
       (case name
-        (:key (values (key-facts (canvas:key-chord-p chord))
+        (:key (values (key-facts backend (canvas:key-chord-p chord))
                       (stage-focus (backend-stage backend))))
         (:pointer-down (cond ((eq button :right) (at :context))
                              ((eq button :middle) nil)
