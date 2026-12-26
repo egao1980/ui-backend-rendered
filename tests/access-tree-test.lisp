@@ -63,11 +63,11 @@
                                   :row-index 0 :column-index 0 :actions (:click)))
                  (:column-header (:label "Age" :bounds (203 44 176 30) :row-index 0
                                   :column-index 1)))
-                (:row (:bounds (21 74 358 33) :selected t :position-in-set 0 :row-index 1
+                (:row (:label "Ada, 36" :bounds (21 74 358 33) :selected t :position-in-set 0 :row-index 1
                        :actions (:click))
                  (:cell (:label "Ada" :bounds (21 74 182 32) :row-index 1 :column-index 0))
                  (:cell (:label "36" :bounds (203 74 176 32) :row-index 1 :column-index 1)))
-                (:row (:bounds (21 107 358 33) :selected nil :position-in-set 1 :row-index 2
+                (:row (:label "Bob, 41" :bounds (21 107 358 33) :selected nil :position-in-set 1 :row-index 2
                        :actions (:click))
                  (:cell (:label "Bob" :bounds (21 107 182 32) :row-index 2 :column-index 0))
                  (:cell (:label "41" :bounds (203 107 176 32) :row-index 2 :column-index 1)))

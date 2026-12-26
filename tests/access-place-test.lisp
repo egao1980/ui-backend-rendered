@@ -69,7 +69,7 @@
       '(:splitter nil) '(:splitter nil))
      ((ui:alert "Sure?" :title "T" :key "x" :buttons '(("Yes" . 1) ("No" . 0))) '("Tab")
       '(:button "Yes") '(:button "No"))
-     ((table-of-people :selection-mode :single) '("ArrowDown") '(:row nil) '(:row nil)))
+     ((table-of-people :selection-mode :single) '("ArrowDown") '(:row "Ada, 36") '(:row "Bob, 41")))
   (let ((run (start (window-of node))))
     (ok (equal (focus-name run) before))
     (let ((id (first (focused-node (tree run)))))
