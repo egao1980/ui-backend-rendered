@@ -11,7 +11,7 @@ same voice. What a pointer does to a widget is not in it."
           (native-rectangle native) (native-viewport native) (native-extent native)
           (native-list native) (native-strip native) (native-given native)
           (native-secrecy native) (native-enabled-p native) (focusable-p backend native)
-          (scrolled-p native) (and menu (native-enabled-p menu))
+          (scrolled-p native) (in-the-back-p backend native) (and menu (native-enabled-p menu))
           (expanded-state backend native) (open-list-p backend native)
           ;; a line shows its start without the focus
           (and (line-field-p native) (eq native (stage-focus stage)))

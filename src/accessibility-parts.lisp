@@ -90,22 +90,24 @@ and is a PART for a pointer. NIL for a row that is not mounted, or hidden."
 
 ;;; ---- the list of a field ----
 
-(defun option-voice (backend native props index rectangle)
-  "The voice of an option in the open list: of a combobox it is a node of the program."
+(defun option-voice (backend native props index rectangle key)
+  "The voice of an option in the open list: of a combobox it is a node of the program, of a select a
+part that goes by KEY."
   (if (eq (native-kind native) :combobox)
       (row-voice backend native props :option index rectangle :scrolled t)
-      (let ((option (row-datum :select-input props index)))
-        (part-voice backend native :option index
-                    (append (list :label (shown (option-label option))
-                                  :bounds (pixels backend rectangle)
-                                  :actions (offered-actions backend native :option :scrolled t))
-                            (row-properties native props :option index))
-                    :key (nth index (distinct-keys (mapcar #'option-key (getf props :options))))))))
+      (part-voice backend native :option index
+                  (append (list :label (shown (option-label (row-datum :select-input props index)))
+                                :bounds (pixels backend rectangle)
+                                :actions (offered-actions backend native :option :scrolled t))
+                          (row-properties native props :option index))
+                                 :key key)))
 
 (defun list-voice (backend native props)
   "The voice of the open list of options of NATIVE, a select or a combobox."
   (let* ((context (backend-context backend)) (kind (native-kind native))
-         (count (all-rows kind props)))
+         (count (all-rows kind props))
+         (keys (when (eq kind :select-input)
+                 (distinct-keys (mapcar #'option-key (getf props :options))))))
     (multiple-value-bind (viewport extent step)
         (option-viewport context (part-look context kind props '() :list) (native-list native) count)
       (declare (ignore extent))
@@ -113,14 +115,15 @@ and is a PART for a pointer. NIL for a row that is not mounted, or hidden."
                   (append (list :label (told-name backend native)
                                 :bounds (pixels backend (native-list native))
                                 :clips-children t :size-of-set count
-                                :actions (scroll-actions native))
+                                :actions (scroll-actions backend native))
                           (scroll-properties backend native))
-                  :inside (loop for (index (x y width))
-                                  in (rows-near viewport step count (second (offset native)))
-                                for voice = (option-voice backend native props index
-                                                          (list x y width
-                                                                (metric context :control)))
-                                when voice collect voice)))))
+                                 :inside (loop for (index (x y width))
+                                                 in (rows-near viewport step count (second (offset native)))
+                                               for voice = (option-voice backend native props index
+                                                                         (list x y width
+                                                                               (metric context :control))
+                                                                         (nth index keys))
+                                               when voice collect voice)))))
 
 (defun open-list-voices (backend native props)
   (when (and (open-list-p backend native) (native-list native))
@@ -217,19 +220,27 @@ and is a PART for a pointer. NIL for a row that is not mounted, or hidden."
                                     :actions (offered-actions backend native :cell
                                                               :scrolled (rows-scrolled-p native)))))))
 
+(defun row-name (cells)
+  "The name of a row of a table with CELLS, voices: their texts, joined. A client makes none from
+what is below a row. A cell with no text gives nothing."
+  (format nil "~{~A~^, ~}" (loop for cell in cells
+                                 for text = (getf (third (voice-node cell)) :label)
+                                 when text collect text)))
+
 (defun table-row-voices (backend native props edges)
   (loop for (index rectangle)
           in (rows-near (native-viewport native) (row-height :table (backend-context backend))
                         (length (getf props :rows)) (second (offset native)))
+        for cells = (cell-voices backend native index (rest (nth index (getf props :rows)))
+                                 rectangle edges)
         collect (part-voice backend native :row index
-                            (append (list :bounds (pixels backend rectangle) :row-index (1+ index)
+                            (append (list :label (row-name cells)
+                                          :bounds (pixels backend rectangle) :row-index (1+ index)
                                           :disabled (not (native-enabled-p native))
                                           :actions (offered-actions backend native :row
                                                                     :scrolled (rows-scrolled-p native)))
                                     (row-properties native props :row index))
-                            :inside (cell-voices backend native index
-                                                 (rest (nth index (getf props :rows)))
-                                                 rectangle edges))))
+                                           :inside cells)))
 
 (defun empty-table-voices (backend native props)
   (unless (blank-p (getf props :empty))
@@ -311,7 +322,7 @@ and is a PART for a pointer. NIL for a row that is not mounted, or hidden."
                            (append (list :label (told-name backend native)
                                          :bounds (pixels backend (native-list native)))
                                    (unless (native-secrecy native)
-                                     (list* :actions (scroll-actions native)
+                                     (list* :actions (scroll-actions backend native)
                                             (scroll-properties backend native))))
                            :inside natives)))))
 

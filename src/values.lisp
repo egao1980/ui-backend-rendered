@@ -31,6 +31,12 @@
 
 ;;; Numbers and days as typed text: what the arrows of a number and a date field step.
 
+(defun double-p (number)
+  "True when a double holds the real NUMBER, if not all its digits: it is no infinity, no NaN, and
+not beyond the largest one."
+  (and (= number number)
+       (<= most-negative-double-float number most-positive-double-float)))
+
 (defun parse-decimal (text)
   "The number TEXT writes, such as -12.50, as a rational, or NIL."
   (let* ((text (string-trim " " text))

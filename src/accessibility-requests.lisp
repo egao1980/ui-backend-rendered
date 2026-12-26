@@ -10,8 +10,13 @@
   '(satisfies request-form-p))
 
 (defun request-form-p (form)
-  (and (listp form) (null (cdr (last form))) (evenp (length form))
-       (loop for (name) on form by #'cddr always (member name '(:action :target :data)))))
+  ;; three keys at most: a longer list, or one without an end, is none
+  (loop repeat 4
+        when (null form) return t
+        unless (and (consp form) (consp (rest form))
+                    (member (first form) '(:action :target :data)))
+          return nil
+        do (setf form (cddr form))))
 
 (defun check-request (request)
   "Signal a TYPE-ERROR unless REQUEST is one, before anything is changed."
@@ -30,18 +35,26 @@
   "The voice of the node ID in the tree as it is now, or NIL."
   (find id (window-voices backend) :key #'voice-id))
 
-(defun gone-p (voice action data)
-  (or (null voice)
-      (and (eq action :set-text-selection)
-           (loop for (run) in data
-                   thereis (not (find run (voice-inside voice) :key #'voice-id))))))
+(defun data-held-p (data)
+  "True when a double holds each number in the DATA of a request: a client can send no other."
+  (loop for each in (if (listp data) data (list data))
+        never (and (realp each) (not (double-p each)))))
+
+(defun runs-there-p (voice selection)
+  "True when both ends of SELECTION name a run of the text of VOICE."
+  (loop for (id) in selection
+        always (find-if (lambda (inside) (and (run-voice-p inside) (eql (voice-id inside) id)))
+                        (voice-inside voice))))
 
 (defun refusal (voice action data)
   "Why ACTION on VOICE is refused before the rules are asked, one of +ACCESSIBLE-REFUSALS+, or NIL."
-  (if (gone-p voice action data)
+  (if (null voice)
       :gone
       (let ((properties (third (voice-node voice))) (native (voice-native voice)))
-        (cond ((member action (getf properties :actions)) nil)
+        (cond ((member action (getf properties :actions))
+               (case action
+                 ((:set-value :set-scroll-offset) (unless (data-held-p data) :unsupported))
+                 (:set-text-selection (unless (runs-there-p voice data) :gone))))
               ((getf properties :disabled) :disabled)
               ((and (prop native :read-only) (member action +changing-actions+)
                     (member action (taken-actions native (voice-part voice))))
@@ -181,7 +194,7 @@ menus answer the press.")
 what is behind it does not move it."
   (let* ((native (voice-native voice)) (part (voice-part voice)))
     (flet ((list-over-p (native) (eq (native-kind native) :menu)))
-      (cond ((eq part :option) (list native))
+      (cond ((and (eq part :option) (not (eq (native-kind native) :radio-group))) (list native))
             ((and (eq part :list) (not (eq (native-kind native) :menu))) '())
             (t (append
                 (when (or (member part '(:row :cell :line))
@@ -207,8 +220,16 @@ what is behind it does not move it."
 
 ;;; ---- the entrance ----
 
-(defparameter +text-requests+ '(:set-value :replace-selected-text :set-text-selection)
-  "What a client asks of a text: one that is being composed is entered first.")
+(defparameter +scroll-requests+
+  '(:scroll-up :scroll-down :scroll-left :scroll-right :set-scroll-offset :scroll-into-view))
+
+(defun ends-composition-p (backend voice action)
+  "True when what is being composed is entered before ACTION is done to VOICE, as a press of the
+pointer enters it. Only scrolling the field itself leaves it: a client follows the caret with that."
+  (let ((composition (stage-composition (backend-stage backend))))
+    (and composition
+         (not (and (eq (voice-native voice) (composition-native composition))
+                   (member action +scroll-requests+))))))
 
 (defun do-request (backend action target data)
   "Do what is asked -> NIL, or why it is refused."
@@ -217,10 +238,10 @@ what is behind it does not move it."
              (setf voice (find-voice backend target))
              (refusal voice action data)))
       (cond ((look))
-            ((and (member action +text-requests+) (stage-composition (backend-stage backend))
+            ((and (ends-composition-p backend voice action)
                   (progn (end-composition backend)
-                         (arrange-window backend)
-                         (look))))
+                    (arrange-window backend)
+                    (look))))
             ((not (answer-request action backend voice data)) :not-now)))))
 
 (defun rendered-accessibility-act (run request)

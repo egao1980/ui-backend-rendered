@@ -106,15 +106,15 @@ and without a flag that does not hold."
   (getf (ui:node-a11y (native-node native)) name))
 
 (defun secret-name (backend native)
-  "The name of a secret as ui-protocol tells it, or marks. That a text is empty is not told."
-  (let* ((node (native-node native)) (name (ui:node-name node)))
-    (if (eq (native-secrecy native) :own)
-        (or name +marks+)
-        (let ((label (getf (ui:ui-told-prop (backend-run backend) (native-handle native)
-                                            :a11y (ui:node-a11y node))
-                           :label)))
-          (cond ((stringp label) label)
-                ((or name (eq (ui:node-role node) :text)) +marks+))))))
+  "The name of a secret as ui-protocol tells it, or marks. That it has none, or an empty text, is
+not told."
+  (let* ((node (native-node native))
+         (name (if (eq (native-secrecy native) :own)
+                   (ui:node-name node)
+                   (getf (ui:ui-told-prop (backend-run backend) (native-handle native)
+                                          :a11y (ui:node-a11y node))
+                         :label))))
+    (if (blank-p name) +marks+ name)))
 
 (defun joined-names (backend native)
   "The names below NATIVE, joined by a space: of a node with none those below it."
@@ -180,11 +180,17 @@ and without a flag that does not hold."
                 (when (plusp down)
                   (list :scroll-y (* y scale) :scroll-y-min 0 :scroll-y-max (* down scale))))))))
 
-(defun scroll-actions (native)
+(defun in-the-back-p (backend native)
+  "True for a surface with another one on top of it: what it scrolls stands still, for a person too."
+  (let ((stage (backend-stage backend)))
+    (and (member native (stage-surfaces stage)) (not (eq native (stage-top stage))))))
+
+(defun scroll-actions (backend native)
   (multiple-value-bind (right down) (scroll-limits native)
-    (append (when (plusp down) '(:scroll-up :scroll-down))
-            (when (plusp right) '(:scroll-left :scroll-right))
-            (when (or (plusp right) (plusp down)) '(:set-scroll-offset)))))
+    (unless (in-the-back-p backend native)
+      (append (when (plusp down) '(:scroll-up :scroll-down))
+              (when (plusp right) '(:scroll-left :scroll-right))
+              (when (or (plusp right) (plusp down)) '(:set-scroll-offset))))))
 
 (defun scrolled-p (native)
   "True when NATIVE is in something that can scroll."
@@ -272,7 +278,7 @@ is true for a part that is not enabled itself."
               (let ((menu (menu-of backend native)))
                 (append (when (and menu (native-enabled-p menu)) '(:show-context-menu))
                         (unless (or (native-secrecy native) (list-scrolls-p native))
-                          (scroll-actions native)))))
+                          (scroll-actions backend native)))))
             (when scrolled '(:scroll-into-view)))))
 
 ;;; ---- the node of a native ----
@@ -325,8 +331,10 @@ what the program or the person put into it."
                           (scroll-properties backend native))))))))
 
 (defun numbers (value low high step)
-  (list :numeric-value value :min-numeric-value low :max-numeric-value high
-        :numeric-value-step step))
+  "The numbers of a widget. What no double holds is left out: AccessKit takes no such number."
+  (flet ((told (number) (and number (double-p number) number)))
+    (list :numeric-value (told value) :min-numeric-value (told low) :max-numeric-value (told high)
+          :numeric-value-step (told step))))
 
 (defun toggled (checked)
   (case checked ((nil) :false) ((t) :true) (t :mixed)))
@@ -416,31 +424,42 @@ of them."
   (unless (a11y native :merge)
     (remove-if-not #'told-p (flow-children native))))
 
-(defun told-floats (window)
-  "The floats of WINDOW a client is told of, those in front last."
-  (flet ((hidden-p (native)
-           (loop for each = native then (native-parent each)
-                 while each thereis (a11y each :hidden))))
-    (stable-sort (remove-if (lambda (float) (or (not (told-p float)) (hidden-p float)))
-                            (shown-floats window))
-                 #'< :key #'surface-order)))
+(defun hidden-inside-p (native)
+  "True when NATIVE is hidden from clients, or what it is in is."
+  (loop for each = native then (native-parent each)
+        while each thereis (a11y each :hidden)))
+
+(defun told-floats (native)
+  "The floats in what NATIVE, a surface, shows that a client is told of, those in front last."
+  (stable-sort (remove-if (lambda (float) (or (not (told-p float)) (hidden-inside-p float)))
+                          (shown-floats native))
+               #'< :key #'surface-order))
 
 (defun front-surface (backend)
   "The surface that shows alone: the modal one in front, or the window when there is none."
   (let ((window (stage-window (backend-stage backend))))
     (or (find-if #'modal-p (told-floats window) :from-end t) window)))
 
+(defun menu-over (backend)
+  "The menu of a bar, in a list, that is open while a modal surface shows. A bar is right in the
+window, so the menu is no part of the surface: it is on top, and until it closes the surface does
+nothing."
+  (let ((menu (first (open-menus (backend-stage backend)))))
+    (when (and menu (not (float-p menu)) (told-p menu) (not (hidden-inside-p menu)))
+      (list menu))))
+
 (defun natives-inside (backend native)
-  "The natives right below NATIVE in the tree. The window has the floats as well, or a modal surface
-alone. The context menu that is open is below what shows alone."
+  "The natives right below NATIVE in the tree. What shows alone, the window or the modal surface in
+front of it, has its floats as well, and the context menu that is open. The window behind a modal
+surface has that one, and a menu that is open over it."
   (let* ((stage (backend-stage backend)) (menu (first (open-menus stage)))
-         (front (when (or (eq native (stage-window stage)) (modal-p native))
-                  (front-surface backend))))
-    (append (cond ((not (eq native (stage-window stage))) (told-children native))
-                  ((eq native front) (append (told-children native) (told-floats native)))
-                  (t (list front)))
-            (when (and menu (eq native front) (float-p menu) (native-list menu))
-              (list menu)))))
+         (window (stage-window stage))
+         (front (when (or (eq native window) (modal-p native)) (front-surface backend))))
+    (cond ((eq native front)
+           (append (told-children native) (told-floats native)
+                   (when (and menu (float-p menu) (native-list menu)) (list menu))))
+          ((eq native window) (cons front (menu-over backend)))
+          (t (told-children native)))))
 
 (defun active-part (backend native)
   "The part of NATIVE the keys are on, (PART INDEX), or NIL for all of it."
