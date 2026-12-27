@@ -159,7 +159,9 @@ NIL for TARGET itself. The outer quarters of a child are before and after it."
 
 (define-action (:drop) (backend native hit)
   (let ((source (stage-dragging (backend-stage backend))))
-    ;; UI-DISPATCH does not say what is dropped, so its rule against this cannot see it
+    ;; what is dropped on itself is no drop, with a rule of the program about drops and without one
     (unless (or (eq source native) (eq source (hit-row hit)))
       (multiple-value-bind (position key) (drop-place backend native hit)
-        (send backend native :drop (prop source :drag) position key)))))
+        ;; the program's rules judge a drop by its source
+        (let ((ui:*ui-drop-source* (native-handle source)))
+          (send backend native :drop (prop source :drag) position key))))))

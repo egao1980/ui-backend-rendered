@@ -6,7 +6,8 @@
   "The paths or the text of the drop being handled.")
 
 (define-action (:drop-files) (backend native hit)
-  (send backend native :drop *dropped*))
+  (let ((ui:*ui-drop-source* :outside))
+    (send backend native :drop *dropped*)))
 
 (define-action (:drop-text) (backend native hit)
   ;; a click there, and one text
@@ -19,12 +20,17 @@
     (set-focus backend native nil)
     (enter-text backend native *dropped* :paste)))
 
+(define-action (:tell-text) (backend native hit)
+  ;; ui-protocol refuses one that is too long, and warns of it
+  (send backend native :drop-text *dropped*))
+
 (defun files-facts (paths)
   (when paths (list (list :files-dropped 1))))
 
 (defun text-facts (backend x y text)
   (unless (string= text "")
-    (pointer-facts backend :drop-text (find-hit backend x y))))
+    (cons (list :text-dropped 1)
+          (pointer-facts backend :drop-text (find-hit backend x y)))))
 
 (defmethod handle-event ((name (eql :drop-files)) backend &key paths &allow-other-keys)
   (let ((*dropped* paths))

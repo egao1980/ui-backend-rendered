@@ -381,7 +381,8 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
         (:wheel (at :wheel))
         (:tray (tray-facts backend key-path))
         (:drop-files (values (files-facts paths) (stage-window (backend-stage backend))))
-        (:drop-text (values (text-facts backend x y text) (under)))))))
+        (:drop-text (values (text-facts backend x y text)
+                            (or (under) (stage-window (backend-stage backend)))))))))
 
 (defun rendered-explain (run event)
   "What EVENT would do and why, and nothing is done: a plist of :INTENT (RANK ACTION

@@ -56,7 +56,7 @@
        (when chord (list (list :shortcut handle chord)))
        (when-true (scrolls-p native) :scrollable)
        (when-true (native-strip native) :wide-strip)
-       (loop for event in (case kind (:drawing-view '(:key :pointer)) (:window '(:drop)))
+       (loop for event in (case kind (:drawing-view '(:key :pointer)) (:window '(:drop :drop-text)))
              when (hears-p native event) collect (list :hears handle event))
        (when-true (prop native :read-only) :read-only)
        (when-true (resizable-p native) :resizable)
