@@ -18,6 +18,8 @@
            :documentation "(NATIVE EVENT VALUE)... the program is still to be told.")
    (touched :initform '() :accessor shared-touched
             :documentation "The text fields the program set since the last commit.")
+   (drawn :initform nil :accessor shared-drawn-p
+          :documentation "True once a host asked for a picture: a person knows only what was drawn.")
    ;; secrets
    (secret :initform nil :accessor shared-secret-p :documentation "True when a native is one.")
    (secrecy-stale :initform t :accessor shared-secrecy-stale-p
@@ -146,6 +148,7 @@ whether a commit came since, and the :TEXT and :VALUE the program gave before.")
               (stage-facts-queued-p shared-facts-queued-p)
               (stage-outbox shared-outbox)
               (stage-touched shared-touched)
+              (stage-drawn-p shared-drawn-p)
               (stage-secret-p shared-secret-p)
               (stage-secrecy-stale-p shared-secrecy-stale-p)
               (stage-now shared-now)

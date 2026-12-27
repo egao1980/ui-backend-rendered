@@ -1,5 +1,5 @@
 (defsystem "ui-backend-rendered"
-  :version "0.1.0"
+  :version "0.1.1"
   :description "Drawn widgets for ui-protocol: node, state and rectangle to a canvas-protocol draw list; layout, rules, focus and input. Opens no window and touches no GPU; its only native library is ICU, through cl-stack-unicode"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -97,6 +97,7 @@
                (:file "layout-test")
                (:file "input-test")
                (:file "surface-test")
+               (:file "question-test")
                (:file "agent-test")
                (:file "probe-test")
                (:file "review-test")
