@@ -130,45 +130,57 @@
 (defgeneric handle-event (name backend &key &allow-other-keys)
   (:documentation "Do what the event NAME asks. SETTLE follows it."))
 
+(defun held-track (stage)
+  "The TRACK of the drawing that has the pointer until every button is up, or NIL."
+  (let ((track (stage-track stage)))
+    (and track (track-buttons track) track)))
+
 (defmethod handle-event ((name (eql :pointer-down)) backend
                          &key x y button modifiers (clicks 1))
   ;; the text a press ends is entered first: the hit is in what is there then
   (when (stage-composition (backend-stage backend))
     (end-composition backend)
     (arrange-window backend))
-  (let* ((stage (backend-stage backend)) (hit (find-hit backend x y modifiers)))
+  (let* ((stage (backend-stage backend)) (hit (find-hit backend x y modifiers))
+         (held (held-track stage)) (*button* button))
     (setf (stage-pointer stage) (list x y))
     (hide-tooltip backend)
-    (case button
-      (:right (gesture backend :context hit))
-      (:left
-       (setf (stage-pressed stage) hit
-             (stage-clicking-p stage) (= clicks 1)
-             (stage-grab stage) nil)
-       (let ((intent (gesture backend :press hit)))
-         (if (member (second intent) '(:close-menu :close-list :close))
-             ;; it closed something and does nothing else
-             (setf (stage-pressed stage) nil)
-             (progn
-               (when (and hit (member (hit-native hit) (stage-order stage)))
-                 (set-focus backend (hit-native hit) nil))
-               (unless (stage-clicking-p stage)
-                 (gesture backend (if (= clicks 2) :double :triple) hit)))))))))
+    (if held
+        (press-drawing backend held (list x y modifiers) button)
+        (case button
+          (:right (gesture backend :context hit))
+          (:middle (gesture backend :middle hit))
+          (:left
+           (setf (stage-pressed stage) hit
+                 (stage-clicking-p stage) (= clicks 1)
+                 (stage-grab stage) nil)
+           (let ((intent (gesture backend :press hit)))
+             (case (second intent)
+               ;; it closed something and does nothing else
+               ((:close-menu :close-list :close) (setf (stage-pressed stage) nil))
+               ;; the drawing has it all
+               (:point (setf (stage-clicking-p stage) nil))
+               (t (when (and hit (member (hit-native hit) (stage-order stage)))
+                    (set-focus backend (hit-native hit) nil))
+                  (unless (stage-clicking-p stage)
+                    (gesture backend (if (= clicks 2) :double :triple) hit))))))))))
 
 (defmethod handle-event ((name (eql :pointer-up)) backend &key x y button modifiers
-                                                            &allow-other-keys)
-  (let* ((stage (backend-stage backend)) (pressed (stage-pressed stage)))
+                         &allow-other-keys)
+  (let* ((stage (backend-stage backend)) (pressed (stage-pressed stage))
+         (track (held-track stage)))
     (setf (stage-pointer stage) (list x y))
-    (when (eq button :left)
-      (let ((hit (find-hit backend x y modifiers))
-            (held (stage-grab stage)) (dragged (stage-dragging stage)))
-        (cond (held)
-              (dragged (gesture backend :drop hit))
-              ((and pressed (stage-clicking-p stage) (same-hit-p hit pressed))
-               (gesture backend :click hit)))
-        (setf (stage-pressed stage) nil
-              (stage-grab stage) nil
-              (stage-dragging stage) nil)))))
+    (cond (track (release-drawing backend track (list x y modifiers) button))
+          ((eq button :left)
+           (let ((hit (find-hit backend x y modifiers))
+                 (held (stage-grab stage)) (dragged (stage-dragging stage)))
+             (cond (held)
+                   (dragged (gesture backend :drop hit))
+                   ((and pressed (stage-clicking-p stage) (same-hit-p hit pressed))
+                    (gesture backend :click hit)))
+             (setf (stage-pressed stage) nil
+                   (stage-grab stage) nil
+                   (stage-dragging stage) nil))))))
 
 (defun left-source-p (pressed hit)
   "True when the pointer, now at HIT, has left what the hit PRESSED can drag: its row, or the
@@ -181,23 +193,36 @@ node it is on when that or one above it is dragged."
                    while each
                    thereis (prop each :drag))))))
 
+(defun move-on-drawings (backend hit moved-p place)
+  "Tell the drawing the pointer left, and the one it is on. MOVED-P is true when HIT is another
+than before."
+  (cond ((on-drawing-p backend hit)
+         (track-move backend (stage-track (backend-stage backend)) place))
+        (t (leave-drawing backend place)
+           (when (or moved-p (and hit (hears-p (hit-native hit) :pointer)))
+             (gesture backend :move hit)))))
+
 (defmethod handle-event ((name (eql :pointer-move)) backend &key x y modifiers)
-  (let* ((stage (backend-stage backend)) (pressed (stage-pressed stage)))
+  (let* ((stage (backend-stage backend)) (pressed (stage-pressed stage))
+         (held (held-track stage)) (*button* nil))
     (setf (stage-pointer stage) (list x y))
-    (if (stage-grab stage)
-        (funcall (grab-function (stage-grab stage)) x y)
-        (let ((hit (find-hit backend x y modifiers)))
-          (when (and pressed (stage-clicking-p stage) (null (stage-dragging stage))
-                     (left-source-p pressed hit))
-            (let ((intent (gesture backend :drag pressed)))
-              (when (eq (second intent) :drag)
-                (setf (stage-dragging stage) (find-native backend (third intent))))))
-          (unless (same-hit-p hit (stage-hover stage))
-            (let ((holder (tooltip-holder hit)) (before (tooltip-holder (stage-hover stage))))
-              (setf (stage-hover stage) hit)
-              (unless (eq holder before) (expect-tooltip backend holder))
-              (show-cursor backend hit)
-              (unless (stage-dragging stage) (gesture backend :move hit))))))))
+    (cond (held (track-move backend held (list x y modifiers)))
+          ((stage-grab stage) (funcall (grab-function (stage-grab stage)) x y))
+          (t
+           (let* ((hit (find-hit backend x y modifiers))
+                  (moved-p (not (same-hit-p hit (stage-hover stage)))))
+             (when (and pressed (stage-clicking-p stage) (null (stage-dragging stage))
+                        (left-source-p pressed hit))
+               (let ((intent (gesture backend :drag pressed)))
+                 (when (eq (second intent) :drag)
+                   (setf (stage-dragging stage) (find-native backend (third intent))))))
+             (when moved-p
+               (let ((holder (tooltip-holder hit)) (before (tooltip-holder (stage-hover stage))))
+                 (setf (stage-hover stage) hit)
+                 (unless (eq holder before) (expect-tooltip backend holder))
+                 (show-cursor backend hit)))
+             (unless (stage-dragging stage)
+               (move-on-drawings backend hit moved-p (list x y modifiers))))))))
 
 (defmethod handle-event ((name (eql :pointer-leave)) backend &key)
   (let ((stage (backend-stage backend)))
@@ -205,6 +230,7 @@ node it is on when that or one above it is dragged."
     (setf (stage-pointer stage) nil)
     (unless (stage-grab stage)
       (setf (stage-hover stage) nil)
+      (leave-drawing backend)
       (show-cursor backend nil))))
 
 (defmethod handle-event ((name (eql :wheel)) backend &key x y (dx 0) (dy 0) modifiers)
@@ -212,9 +238,9 @@ node it is on when that or one above it is dragged."
   (let ((*wheel* (list dx dy)))
     (gesture backend :wheel (find-hit backend x y modifiers))))
 
-(defmethod handle-event ((name (eql :key)) backend &key chord &allow-other-keys)
+(defmethod handle-event ((name (eql :key)) backend &key chord (action :press))
   (hide-tooltip backend)
-  (let* ((*chord* (canvas:key-chord-p chord))
+  (let* ((*chord* (canvas:key-chord-p chord)) (*key-action* action)
          (intent (judge backend (key-facts backend *chord*))))
     (perform backend intent nil)
     ;; the character it writes comes as a :TEXT and is not to act twice
@@ -228,7 +254,7 @@ node it is on when that or one above it is dragged."
       (hide-tooltip backend)
       (end-composition backend)
       (when (stage-focus stage) (end-run (stage-focus stage)))
-      (setf (stage-pressed stage) nil (stage-grab stage) nil (stage-dragging stage) nil))
+      (release stage))
     (setf (stage-window-focused-p stage) (and focused t))
     (when (stage-window stage)
       (send backend (stage-window stage) :focus (and focused t)))))
@@ -312,7 +338,7 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
         (:key (values (key-facts backend (canvas:key-chord-p chord))
                       (stage-focus (backend-stage backend))))
         (:pointer-down (cond ((eq button :right) (at :context))
-                             ((eq button :middle) nil)
+                             ((eq button :middle) (at :middle))
                              (t (at (case clicks (1 :press) (2 :double) (t :triple))))))
         (:pointer-up (when (eq button :left) (at :click)))
         (:pointer-move (at :move))

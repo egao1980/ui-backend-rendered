@@ -81,6 +81,10 @@
   (loop for each = native then (native-parent each)
         while each always (prop each :enabled t)))
 
+(defun hears-p (native event)
+  "True when the program gave NATIVE a handler for EVENT."
+  (and (native-node native) (ui:node-handler (native-node native) event) t))
+
 (defun walk (function native)
   "Call FUNCTION on NATIVE and all below it, a parent before its children."
   (funcall function native)

@@ -54,3 +54,75 @@
     (ui:ui-run-step run)
     (ok (null (core:rendered-layout-report run)))
     (ok (equal (first (core:rendered-rectangle run '("main" "c" "b"))) 28))))
+
+;;; ---- drawings ----
+
+(defun give (run &rest props)
+  "The program gives PROPS to the sketch of START-SKETCH."
+  (ui:ui-send (list :set :props props) run)
+  (ui:ui-run-step run))
+
+(deftest how-high-a-drawing-is
+  (flet ((height (&rest draw-list)
+           (fourth (core:rendered-rectangle (start-sketch (list :draw-list draw-list :width 40))
+                                            +drawing+)))
+         (box (x y width height)
+           (canvas:draw-rect x y width height (canvas:make-draw-color 0 0 0))))
+    (ok (= 30 (height (canvas:draw-translate 3 20) (box 0 0 5 10))))
+    (ok (= 40 (height (canvas:draw-scale 1 2) (box 0 10 5 10))))
+    (ok (= 25 (height (canvas:draw-rotate 90) (box 5 0 20 10))) "a quarter turn is exact")
+    (ok (= 12 (height (canvas:draw-transform 1 0 0 1 0 2) (box 0 0 5 10))))
+    (ok (= 10 (height (canvas:draw-save) (canvas:draw-translate 0 90) (canvas:draw-restore)
+                      (box 0 0 5 10)))
+        "a transform ends with its restore")
+    (ok (= 8 (height (canvas:draw-clip-rect 0 0 40 8) (box 0 0 5 100)))
+        "what is clipped away does not count")
+    (ok (= 0 (height (box 0 -30 5 10))) "never less than none")))
+
+(deftest a-drawing-goes-while-it-has-the-pointer
+  (let ((run (start-sketch (list :draw-list (square) :width 40 :height 30) :pointer :p)))
+    (input run :pointer-down :x 25 :y 25 :button :left)
+    (input run :pointer-move :x 30 :y 25)
+    (input run :pointer-move :x 31 :y 25)
+    (give run :enabled nil)
+    (let ((said (length (program-log (ui:ui-run-program run)))))
+      (advance run 1)
+      (ok (null (input run :pointer-up :x 31 :y 25 :button :left)))
+      (ok (null (input run :pointer-move :x 32 :y 25)))
+      (ok (= said (length (program-log (ui:ui-run-program run)))) "no move is owed any more"))
+    (ok (equal (input run :pointer-down :x 40 :y 60 :button :left) '()))
+    (ok (equal (click run '("main" "b")) '((("main" "b") :click))) "the pointer is free")))
+
+(deftest two-buttons-on-a-drawing
+  (let ((run (start-sketch (list :draw-list (square) :width 40 :height 30) :pointer :p)))
+    (input run :pointer-down :x 25 :y 25 :button :left)
+    (ok (equal (input run :pointer-down :x 25 :y 25 :button :middle)
+               '((("main" "d") :pointer :down 5 5 :middle nil))))
+    (ok (equal (input run :pointer-up :x 25 :y 25 :button :left)
+               '((("main" "d") :pointer :up 5 5 :left nil))))
+    (ok (equal (input run :pointer-move :x 200 :y 200)
+               '((("main" "d") :pointer :move 180 180 nil nil)))
+        "until the last is up")
+    (input run :pointer-up :x 200 :y 200 :button :middle)
+    (ok (equal (input run :pointer-move :x 201 :y 200)
+               '((("main" "d") :pointer :leave 181 180 nil nil))))))
+
+(deftest the-ways-out-of-a-drawing
+  (let ((run (start-sketch (list :draw-list (square) :width 40 :height 30) :key :k :pointer :p)))
+    (click run +drawing+)
+    (ok (null (press run "F6" "Shift+F6")))
+    (ok (equal (press run "Escape" "F10")
+               '((("main" "d") :key :press "Escape") (("main" "d") :key :press "F10"))))
+    (input run :pointer-down :x 25 :y 25 :button :left)
+    (press run "Escape")
+    (ok (equal (input run :pointer-up :x 26 :y 25 :button :left)
+               '((("main" "d") :pointer :up 6 5 :left nil)))
+        "Escape takes no pointer from it")))
+
+(deftest a-secret-drawing
+  (let* ((list (square 5))
+         (run (start-sketch (list :draw-list list :width 40 :height 30 :a11y '(:secret t)))))
+    (ok (member (first list) (picture run) :test #'equal))
+    (let ((told (core:rendered-draw-list run nil t)))
+      (ok (canvas:validate-draw-list told))
+      (ok (null (member (first list) told :test #'equal)) "a capture does not have it"))))

@@ -45,7 +45,7 @@ An :ANCHOR is a key, and keys are public.")
 
 (defparameter +choice-props+
   '(:value :selected :active :sort :page :page-count :min :max :step :kind
-    :name :source :series :x-axis :y-axis)
+    :name :source :series :x-axis :y-axis :draw-list :pointer-rate)
   "The hidden props a capture draws nothing for, not even that there is something: what was
 chosen or typed (a field has its marks anyway), and what picks a picture.")
 
@@ -84,12 +84,12 @@ chosen or typed (a field has its marks anyway), and what picks a picture.")
 (defun told-native (run native)
   "A copy of NATIVE for a capture, with no parent and no children yet."
   (let* ((secret (native-secrecy native)) (kind (native-kind native))
-         (chart-p (and secret (eq kind :chart))))
+         (framed-p (and secret (member kind '(:chart :drawing-view)))))
     (make-native :handle (native-handle native)
                  :class (native-class native)
-                 ;; an empty frame of its size stands for a chart
-                 :kind (if chart-p :image kind)
-                 :props (append (when chart-p (list (cons :alt +marks+)))
+                 ;; an empty frame of its size stands for a chart and for a drawing
+                 :kind (if framed-p :image kind)
+                 :props (append (when framed-p (list (cons :alt +marks+)))
                                 (if secret (told-props run native) (native-props native)))
                  :secrecy secret
                  :tick (native-tick native)

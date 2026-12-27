@@ -80,7 +80,7 @@
             (:title :heading :h2) (:message :text :muted) (:button :button))
     (:file-chooser :drawn (:self :dialog) (:title :heading :h2) (:control :field)
                    (:text :field) (:choose :button :primary) (:cancel :button))
-    (:drawing-view :refused)
+    (:drawing-view :drawn (:self nil))
     (:tray :refused)))
 
 (defun rendered-widgets ()

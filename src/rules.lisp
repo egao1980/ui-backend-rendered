@@ -13,15 +13,16 @@
 ;;;   (:wide-strip H) tabs that do not fit beside each other
 ;;;   (:resizable H) a split that takes a :CHANGE or has a position of its own
 ;;;   (:read-only H) a field with :READ-ONLY
+;;;   (:hears H EVENT) a drawing whose program takes the EVENT :KEY or :POINTER
 ;;;   (:cursor-off H) the row or option the keys are on in H is disabled or not mounted
 ;;;   (:context-menu H M) (:draggable H) (:drop-target H)
 ;;;   (:captured H PART) the pointer is held by a drag of PART; PART is :DRAG when H, or a
-;;;     row of H, is dragged to be dropped
+;;;     row of H, is dragged to be dropped, and :DRAWING while a button is down on a drawing
 ;;; Facts of the event being judged:
 ;;;   (:key CHORD), with (:plain 1) when the key alone would type
 ;;;   (:pointer GESTURE PART H) H is the deepest node under the pointer, PART one of
 ;;;     its WIDGET-PARTS or :SELF; GESTURE is :press :click :double :triple :context
-;;;     :drag :drop :move or :wheel
+;;;     :middle :drag :drop :move or :wheel
 ;;;   (:pointed-off H) the row or option under the pointer is disabled or not mounted
 ;;;   (:row H R) R is the option or tree item under the pointer, for a key that of the cursor
 ;;;   (:row-has R WHAT) R is enabled and has WHAT itself: :CONTEXT-MENU :DRAG or :ON-DROP.
@@ -237,6 +238,12 @@
   '(("F6" :window-next) ("Shift+F6" :window-previous) ("F10" :menu-bar))
   "Rank 50, on the app (0), stopped by a modal surface.")
 
+(defparameter +drawing-gestures+ '(:press :context :middle :move)
+  "What a drawing that hears the pointer has for itself.")
+
+(defparameter +ways-out+ '("Tab" "Shift+Tab" "F6" "Shift+F6")
+  "The keys a drawing that hears keys does not get: a person can always leave it.")
+
 (defparameter +scroll-keys+
   '(("PageDown" :scroll-page-down) ("PageUp" :scroll-page-up)
     ("Home" :scroll-first) ("End" :scroll-last)
@@ -301,6 +308,9 @@
                 (not (:hidden ?h)) (not (:off ?h)))
     (logic:rule (:focusable ?s) :- (:top ?s) (:node ?s :alert))
     (logic:rule (:focusable ?s) :- (:top ?s) (:node ?s :file-chooser))
+    (logic:rule (:focusable ?h)
+                :- (:top ?s) (:within ?s ?h) (:hears ?h :key)
+                (not (:hidden ?h)) (not (:off ?h)) (not (:in-closed ?h)))
     (logic:rule (:focus-order ?n ?h) :- (:focusable ?h) (:position ?h ?n))
     ;; ---- the nearest ancestor that ... ----
     (logic:rule (:scroller ?h ?h) :- (:scrollable ?h))
@@ -338,7 +348,11 @@
 
 (defparameter +intents+
   '((logic:rule (:intent 5 :input-method ?h) :- (:key ?c) (:composing ?h))
-    (logic:rule (:intent 10 :release ?h) :- (:key "Escape") (:captured ?h ?p))
+    ;; a drawing has the keys to itself, but for the ways out
+    (logic:rule (:intent 8 :press-key ?h)
+                :- (:key ?c) (:focus ?h) (:hears ?h :key) (:live ?h) (not (:way-out ?c)))
+    (logic:rule (:intent 10 :release ?h)
+                :- (:key "Escape") (:captured ?h ?p) (/= ?p :drawing))
     ;; along a menu bar while one of its menus is open
     (logic:rule (:in-bar ?m) :- (:node ?b :menu-bar) (:child ?b ?m))
     (logic:rule (:intent 14 :open-menu ?m)
@@ -376,6 +390,8 @@
     (logic:rule (:intent 20 ?a ?h)
                 :- (:pointer ?g ?p ?h) (:node ?h ?k) (:pointer-binding ?k ?g ?p ?a) (:live ?h)
                 (not (:refused ?a ?h)))
+    (logic:rule (:intent 18 :point ?h)
+                :- (:pointer ?g ?p ?h) (:drawing-gesture ?g) (:hears ?h :pointer) (:live ?h))
     (logic:rule (:intent 20 :page-track ?h) :- (:pointer :press :track ?h) (:reachable ?h))
     (logic:rule (:intent 20 :grab ?h) :- (:pointer :press :scroll-thumb ?h) (:reachable ?h))
     (logic:rule (:intent 20 :drag ?s)
@@ -439,5 +455,8 @@
    (loop for row in +globals+ collect `(logic:rule (:global ,@row)))
    (loop for row in +window-globals+ collect `(logic:rule (:window-global ,@row)))
    (loop for row in +scroll-keys+ collect `(logic:rule (:scroll-key ,@row)))
+   (loop for gesture in +drawing-gestures+
+         collect `(logic:rule (:drawing-gesture ,gesture)))
+   (loop for chord in +ways-out+ collect `(logic:rule (:way-out ,chord)))
    (copy-tree +derivations+)
    (copy-tree +intents+)))

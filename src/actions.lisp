@@ -67,6 +67,7 @@ it."
 
 (defun release (stage)
   "The pointer holds nothing any more: no press, no grab, no drag."
+  (when (stage-track stage) (setf (track-buttons (stage-track stage)) '()))
   (setf (stage-pressed stage) nil
         (stage-clicking-p stage) nil
         (stage-grab stage) nil

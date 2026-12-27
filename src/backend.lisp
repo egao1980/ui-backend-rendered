@@ -56,6 +56,8 @@
    (dragging :initform nil :accessor stage-dragging
              :documentation "The native that is dragged, or NIL.")
    (grab :initform nil :accessor stage-grab :documentation "The GRAB that has the pointer.")
+   (track :initform nil :accessor stage-track
+          :documentation "The TRACK of the drawing the pointer is on, or NIL.")
    (cursor :initform :default :accessor stage-cursor)
    (live-size :initform nil :accessor stage-live-size-p
               :documentation "True when a size was shown that no event told yet.")
@@ -299,15 +301,23 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
                     (setf props (append props (list (cons prop (cdr initial))))))))
     props))
 
+(defun check-drawing (class props)
+  "Signal CANVAS:INVALID-DRAW-LIST for a drawing whose list is none, before the tree has it."
+  (let ((cell (assoc :draw-list props)))
+    (when (and cell (eq (widget-kind class) :drawing-view))
+      (canvas:validate-draw-list (cdr cell)))))
+
 (defmethod ui:backend-create ((backend rendered-backend) handle node props)
   (let* ((class (class-name (class-of node)))
          (native (make-native :handle handle :class class :kind (widget-kind class) :node node
                               :props (shown-props class props))))
+    (check-drawing class (native-props native))
     (touch-field backend native)
     (setf (gethash handle (stage-natives (backend-stage backend))) native)))
 
 (defmethod ui:backend-set ((backend rendered-backend) handle prop value node)
   (let ((native (find-native backend handle)) (stage (backend-stage backend)))
+    (check-drawing (native-class native) (list (cons prop value)))
     (setf (native-node native) node)
     (set-prop native prop value)
     (touch-field backend native)

@@ -9,6 +9,8 @@
     (flet ((gone (native) (and native (not (mounted-p backend native)))))
       ;; a context menu has no place without its node
       (when (gone (stage-menu-anchor stage)) (setf (stage-open-menu stage) nil))
+      (when (and (stage-track stage) (gone (track-native (stage-track stage))))
+        (drop-track backend))
       (macrolet ((clear (&rest places)
                    `(progn ,@(loop for (place native) in places
                                    collect `(when (and ,place (gone ,native))

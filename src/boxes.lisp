@@ -167,7 +167,8 @@ takes the height that is left over in the window."))
 
 (defun natural-keys (plan children)
   (loop for child in children
-        when (member (native-kind child) +natural-width-kinds+)
+        when (or (member (native-kind child) +natural-width-kinds+)
+                 (and (eq (native-kind child) :drawing-view) (prop child :width)))
           collect (node-key plan child)))
 
 (defun filled-height (plan &optional (least 0))
