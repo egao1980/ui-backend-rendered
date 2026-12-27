@@ -1,7 +1,7 @@
 (in-package #:ui-backend-rendered)
 
-;;; The words of the accessibility tree, as tables. They are AccessKit's own, each as a keyword:
-;;; the role CheckBox is :CHECK-BOX. A test of the window suite holds them to the binding's.
+;;; The words of the accessibility tree, as tables: the names of roles, properties and actions, as
+;;; keywords. A host gives them on as they are, so a test of its suite holds them to its library's.
 
 (defparameter +accessible-roles+
   '((:window :window)
@@ -14,7 +14,7 @@
     (:menuitem :menu-item)
     (:menuitemradio :menu-item-radio)
     (:menuitemcheckbox :menu-item-check-box)
-    ;; what AccessKit gives to UI Automation as a separator
+    ;; what a client reads as a separator
     (:separator :splitter)
     (:textbox :text-input)
     (:spinbutton :spin-button)
@@ -40,7 +40,7 @@
     (:tree :tree)
     (:treeitem :tree-item)
     (:group :group))
-  "(ROLE ACCESSKIT-ROLE) for every role UI:NODE-ROLE answers.")
+  "(ROLE NODE-ROLE) for every role UI:NODE-ROLE answers.")
 
 (defparameter +accessible-kinds+
   '((:submit-button :default-button)
@@ -49,7 +49,7 @@
     (:combobox :editable-combo-box)
     (:scroll :scroll-view)
     (:kv-list :description-list))
-  "(KIND ACCESSKIT-ROLE) for the widgets of which AccessKit knows more than their role says.")
+  "(KIND NODE-ROLE) for the widgets whose kind says more than their role.")
 
 (defparameter +accessible-parts+
   '((:text-input :run :text-run)
@@ -83,7 +83,7 @@
     (:file-chooser :run :text-run)
     (:file-chooser :cancel :button)
     (:file-chooser :choose :button))
-  "(KIND PART ACCESSKIT-ROLE) for the parts of widgets that are nodes of the tree.")
+  "(KIND PART NODE-ROLE) for the parts of widgets that are nodes of the tree.")
 
 (defparameter +accessible-properties+
   '((:label string)

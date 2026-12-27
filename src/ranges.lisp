@@ -81,13 +81,16 @@ enabled."
               (- (min (+ high 1 page) (nth-value 1 (numbered-children parent))) offset))))))
 
 (defun wanted-ranges (backend)
-  (loop for native being the hash-values of (stage-natives (backend-stage backend))
-        for rows = (rows-in-view backend native)
-        append (loop for parent in (remove-duplicates (mapcar #'first rows))
-                     for range = (wanted-range parent (remove parent rows :key #'first
-                                                                          :test-not #'eq)
-                                               (length rows))
-                     when range collect range)))
+  (let ((ranges '()))
+    (walk-stage
+     (lambda (native)
+       (let ((rows (rows-in-view backend native)))
+         (dolist (parent (remove-duplicates (mapcar #'first rows)))
+           (let ((range (wanted-range parent (remove parent rows :key #'first :test-not #'eq)
+                                      (length rows))))
+             (when range (push range ranges))))))
+     (backend-stage backend))
+    (nreverse ranges)))
 
 (defun ask-range (backend parent offset count)
   (setf (view parent :asked) (list offset count (rows-given parent)))
@@ -103,16 +106,24 @@ enabled."
           when (mounted-p backend parent)
             do (ask-range backend parent offset count))))
 
+(defun forget-ranges (backend)
+  "Ask for nothing that was missed until now."
+  (let ((stage (backend-stage backend)))
+    (when (stage-range-timer stage)
+      (ui:backend-cancel-scheduled backend (stage-range-timer stage)))
+    (setf (stage-ranges stage) '() (stage-range-timer stage) nil)))
+
 (defun watch-ranges (backend)
   "Expect the rows in view to be missed. Other ones than before begin a new rest."
   (let* ((stage (backend-stage backend)) (ranges (wanted-ranges backend)))
     (unless (equal ranges (stage-ranges stage))
-      (when (stage-range-timer stage)
-        (ui:backend-cancel-scheduled backend (stage-range-timer stage)))
-      (setf (stage-ranges stage) ranges
-            (stage-range-timer stage)
-            (when ranges
-              (ui:backend-schedule backend +range-rest+ (lambda () (ask-ranges backend))))))))
+      (forget-ranges backend)
+      (when ranges
+        (setf (stage-ranges stage) ranges
+              (stage-range-timer stage)
+              (ui:backend-schedule backend +range-rest+
+                                   (lambda ()
+                                     (with-stage (backend stage) (ask-ranges backend)))))))))
 
 (defun ask-first-rows (backend tree item)
   "A lazy ITEM of TREE was opened: ask for two pages of its rows."

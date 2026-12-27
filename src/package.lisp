@@ -1,7 +1,8 @@
 (defpackage #:ui-backend-rendered
-  (:documentation "Drawn widgets for ui-protocol, with no native code. The contracts are
-\"UI3 contract, the core (ui-backend-rendered)\", \"UI4 contract (text input)\" and \"UI5 contract,
-the core (accessibility as data)\" in cl-stack's docs/capabilities/ui.md.")
+  (:documentation "Drawn widgets for ui-protocol: nothing here opens a window or touches a GPU. ICU is
+loaded, through cl-stack-unicode. The contracts are \"UI3 contract, the core (ui-backend-rendered)\",
+\"UI4 contract (text input)\" and \"UI5 contract, the core (accessibility as data)\" in cl-stack's
+docs/capabilities/ui.md.")
   (:use #:cl)
   (:local-nicknames (#:ui #:stack-ui)
                     (#:canvas #:canvas-protocol)
@@ -20,6 +21,7 @@ the core (accessibility as data)\" in cl-stack's docs/capabilities/ui.md.")
    #:host-clipboard-text #:host-scale-factor #:host-appearance #:host-theme #:host-measurer
    #:host-place-input-method #:host-set-text-input #:host-cancel-composition
    #:host-platform #:host-accessibility-changed
+   #:host-activate-window #:host-trays-changed
    #:recording-host #:make-recording-host #:recording-host-calls #:reset-recording-host
    ;; a run: input, picture, and what an agent or a test reads
    #:rendered-input #:rendered-explain
@@ -31,6 +33,9 @@ the core (accessibility as data)\" in cl-stack's docs/capabilities/ui.md.")
    #:rendered-text-lines
    #:rendered-composition #:rendered-undo-counts
    #:rendered-scroll #:rendered-layout-report #:rendered-snapshot
+   #:rendered-trays
+   ;; which window all of these mean
+   #:rendered-windows #:with-rendered-window #:call-with-rendered-window
    ;; a run for an assistive client
    #:rendered-accessibility-tree #:rendered-accessibility-update #:rendered-accessibility-act
    ;; one widget, with no run

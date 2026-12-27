@@ -65,15 +65,17 @@ it."
   ;; a drag has no effect before its drop
   nil)
 
-(defun release (stage)
+(defun release (backend)
   "The pointer holds nothing any more: no press, no grab, no drag."
-  (setf (stage-pressed stage) nil
-        (stage-clicking-p stage) nil
-        (stage-grab stage) nil
-        (stage-dragging stage) nil))
+  (let ((stage (backend-stage backend)))
+    (end-press backend)
+    (setf (stage-pressed stage) nil
+          (stage-clicking-p stage) nil
+          (stage-grab stage) nil
+          (stage-dragging stage) nil)))
 
 (define-action (:release) (backend native hit)
-  (release (backend-stage backend)))
+  (release backend))
 
 ;;; ---- clicks ----
 

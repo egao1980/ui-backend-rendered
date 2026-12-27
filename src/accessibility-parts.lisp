@@ -46,47 +46,91 @@ its parts, and NATIVES, the nodes of the program.")
 
 ;;; ---- rows ----
 
+(defun row-rectangle (viewport pitch index offset)
+  (destructuring-bind (x y width height) viewport
+    (declare (ignore height))
+    (list x (- (+ y (* index pitch)) offset) width pitch)))
+
 (defun rows-near (viewport pitch count offset)
   "(INDEX RECTANGLE) for the rows that show in VIEWPORT, PITCH apart, and one more at each edge."
-  (destructuring-bind (x y width height) viewport
-    (multiple-value-bind (first end) (visible-rows height pitch count offset)
-      (loop for index from (max 0 (1- first)) below (min count (1+ end))
-            collect (list index (list x (- (+ y (* index pitch)) offset) width pitch))))))
+  (multiple-value-bind (first end) (visible-rows (fourth viewport) pitch count offset)
+    (loop for index from (max 0 (1- first)) below (min count (1+ end))
+          collect (list index (row-rectangle viewport pitch index offset)))))
 
 (defun rows-scrolled-p (native)
   "True when the rows NATIVE draws are in something that can scroll, NATIVE or what it is in."
   (or (scrolls-p native) (scrolled-p native)))
 
-(defun row-voice (backend native props part index rectangle &key (scrolled (rows-scrolled-p native)))
+(defun row-voice (backend native props part index rectangle
+                  &key (scrolled (rows-scrolled-p native)) (position index) size below)
   "The voice of the row at INDEX of NATIVE, which is a node of the program: it has that node's id,
-and is a PART for a pointer. NIL for a row that is not mounted, or hidden."
+and is a PART for a pointer. NIL for a row that is not mounted, or hidden. POSITION is its place in
+its group. SIZE is how many rows are right below it, and BELOW makes the voices of those."
   (let ((row (row-native native index)))
     (when (and row (not (a11y row :hidden)))
-      (let* ((name (told-name backend row)) (role (told-role row name)))
-        (new-voice backend (native-id backend row) role
+      (let* ((name (told-name backend row)) (role (told-role row name)) (id (native-id backend row)))
+        (new-voice backend id role
                    (in-order
                     (append (unless (native-secrecy row)
-                              (row-properties native props part index))
+                              (list* :size-of-set size
+                                     (row-properties native props part index position)))
                             (shared-properties backend row role name rectangle
                                                :scrolled scrolled)))
-                   :native native :part part :index index)))))
+                   :native native :part part :index index
+                   ;; what is merged into its name is no node
+                   :inside (when (and below (not (a11y row :merge))) (funcall below)))))))
 
-(defun row-properties (native props part index)
+(defun row-properties (native props part index &optional (position index))
   (let ((kind (native-kind native)))
-    (append (list :position-in-set index)
+    (append (list :position-in-set position)
             (cond ((eq part :option) (list :selected (eql index (value-index props))))
                   ((not (eq (selection-mode native) :none))
                    (list :selected (and (row-selected-p kind props index) t))))
             (when (eq kind :tree) (list :level (1- (second (row-datum kind props index))))))))
 
-(define-voices (:listbox :tree) (backend native props natives)
+(define-voices (:listbox) (backend native props natives)
   (when (native-viewport native)
     (loop for (index rectangle)
-            in (rows-near (native-viewport native)
-                          (row-height (native-kind native) (backend-context backend))
-                          (all-rows (native-kind native) props) (second (offset native)))
+            in (rows-near (native-viewport native) (row-height :listbox (backend-context backend))
+                          (all-rows :listbox props) (second (offset native)))
           for voice = (row-voice backend native props :row index rectangle)
           when voice collect voice)))
+
+(defun told-items (backend native props)
+  "(ITEM INDEX RECTANGLE) of the items of the tree NATIVE a client is told of, in their order: those
+near what shows, and the ones these are in, which may be scrolled away."
+  (let* ((table (rows-of native)) (viewport (native-viewport native))
+         (pitch (row-height :tree (backend-context backend))) (offset (second (offset native)))
+         (told (loop for (index rectangle) in (rows-near viewport pitch (all-rows :tree props) offset)
+                     for item = (row-native native index)
+                     when item collect (list item index rectangle))))
+    (loop for (item) in told
+          do (loop for parent = (native-parent item) then (native-parent parent)
+                   until (or (eq parent native) (assoc parent told))
+                   do (let ((index (nth (position parent (row-table-natives table))
+                                        (row-table-indices table))))
+                        (push (list parent index (row-rectangle viewport pitch index offset))
+                              told))))
+    (sort told #'< :key #'second)))
+
+(define-voices (:tree) (backend native props natives)
+  (when (native-viewport native)
+    (let ((told (told-items backend native props)) (scrolled (rows-scrolled-p native)))
+      (labels ((size (item)
+                 (when (and (prop item :expanded) (opens-p item))
+                   (nth-value 1 (placed-children item))))
+               (below (parent)
+                 (loop with placed = (placed-children parent) ; in the order of TOLD
+                       for (item index rectangle) in told
+                       for voice = (when (eq (native-parent item) parent)
+                                     (setf placed (member item placed :key #'second))
+                                     (let ((item item))
+                                       (row-voice backend native props :row index rectangle
+                                                  :scrolled scrolled
+                                                  :position (first (first placed)) :size (size item)
+                                                  :below (lambda () (below item)))))
+                       when voice collect voice)))
+        (below native)))))
 
 ;;; ---- the list of a field ----
 
@@ -204,8 +248,9 @@ part that goes by KEY."
                               :actions (offered-actions backend native :headers))
                         :inside cells)))))
 
-(defun cell-voices (backend native index values rectangle edges)
-  "The cells of the row at INDEX of a table, above the line the row ends with."
+(defun cell-voices (backend native index record values rectangle edges)
+  "The cells of the row at INDEX of a table, above the line the row ends with. They go by the key of
+its RECORD when it has one."
   (destructuring-bind (x y width height) rectangle
     (declare (ignore x width))
     (loop with line = (metric (backend-context backend) :line-width)
@@ -218,7 +263,9 @@ part that goes by KEY."
                                     :bounds (pixels backend (list left y (- right left) (- height line)))
                                     :row-index (1+ index) :column-index column
                                     :actions (offered-actions backend native :cell
-                                                              :scrolled (rows-scrolled-p native)))))))
+                                                              :scrolled (rows-scrolled-p native)))
+                              ;; the key last, for the hash of a list is of its first few levels
+                                             :key (if record (cons column (rest record)) (list index column))))))
 
 (defun row-name (cells)
   "The name of a row of a table with CELLS, voices: their texts, joined. A client makes none from
@@ -227,11 +274,26 @@ what is below a row. A cell with no text gives nothing."
                                  for text = (getf (third (voice-node cell)) :label)
                                  when text collect text)))
 
+(defun forget-records (native props columns)
+  "Let the ids of rows and cells go whose records the table NATIVE no longer has, once they are more
+than those it has."
+  (let ((keys (getf props :row-keys)) (parts (account-parts (account-of native))))
+    (when (and keys parts
+               (> (hash-table-count parts) (+ 100 (* 2 (length keys) (1+ columns)))))
+      (let ((known (make-hash-table :test 'equal)))
+        (dolist (key keys) (setf (gethash key known) t))
+        (loop for name being the hash-keys of parts
+              unless (or (not (member (first name) '(:row :cell)))
+                         (and (consp (rest name)) (gethash (cddr name) known)))
+                do (remhash name parts))))))
+
 (defun table-row-voices (backend native props edges)
+  (forget-records native props (length (rest edges)))
   (loop for (index rectangle)
           in (rows-near (native-viewport native) (row-height :table (backend-context backend))
                         (length (getf props :rows)) (second (offset native)))
-        for cells = (cell-voices backend native index (rest (nth index (getf props :rows)))
+        for record = (row-record :table props index)
+        for cells = (cell-voices backend native index record (rest (nth index (getf props :rows)))
                                  rectangle edges)
         collect (part-voice backend native :row index
                             (append (list :label (row-name cells)
@@ -240,7 +302,7 @@ what is below a row. A cell with no text gives nothing."
                                           :actions (offered-actions backend native :row
                                                                     :scrolled (rows-scrolled-p native)))
                                     (row-properties native props :row index))
-                                           :inside cells)))
+                                           :key (or record index) :inside cells)))
 
 (defun empty-table-voices (backend native props)
   (unless (blank-p (getf props :empty))

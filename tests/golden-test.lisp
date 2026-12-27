@@ -423,5 +423,5 @@ is a change a user sees."
                               (find kind +leaves+ :key #'second)
                               (find kind +golden-rows+ :key #'third))
                      collect kind)
-             '(:chart))
-      "every kind but a chart"))
+             '(:chart :drawing-view :tray))
+      "every kind but a chart, the program's own drawing and a tray"))

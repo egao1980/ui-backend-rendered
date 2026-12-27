@@ -3,13 +3,34 @@
 ;;; From a node to the theme: which component, variant and states a part has. The table is
 ;;; vocabulary.lisp; what depends on the state of a node is here.
 
-(defun widget-kind (class)
-  "The keyword of the node class named CLASS, 'UI:BUTTON -> :BUTTON; also for the canvas
-class of the same name. NIL for anything else."
+(defun named-kind (class)
+  "The keyword of the node class named CLASS when it has a row of its own."
   (and (symbolp class)
        (member (symbol-package class) (list (symbol-package 'ui:button)
                                             (symbol-package 'canvas:form)))
        (first (find (symbol-name class) +widgets+ :key #'first :test #'string=))))
+
+(defparameter +node-classes+
+  (let ((classes '()))
+    (do-external-symbols (name (symbol-package 'ui:button) classes)
+      (when (and (named-kind name) (find-class name nil)) (push name classes))))
+  "The names of the node classes of ui-protocol that have a row.")
+
+(defun nearest-class (class)
+  "The nearest superclass of the node class named CLASS that has a row, or NIL. Of two with
+nothing between them it is either."
+  (when (and (symbolp class) (find-class class nil) (subtypep class 'ui:ui-node))
+    (let ((above (remove-if-not (lambda (known) (subtypep class known)) +node-classes+)))
+      (find-if (lambda (known)
+                 (notany (lambda (other) (and (not (eq other known)) (subtypep other known)))
+                         above))
+               above))))
+
+(defun widget-kind (class)
+  "The keyword of the node class named CLASS, 'UI:BUTTON -> :BUTTON; also for the canvas
+class of the same name. A subclass of a node class is what its nearest superclass with a row
+is. NIL for anything else."
+  (or (named-kind class) (named-kind (nearest-class class))))
 
 ;;; ---- rows given as data ----
 
@@ -72,6 +93,12 @@ class of the same name. NIL for anything else."
     (cond ((null at) nil)
           (indices (nth at indices))
           (t (+ at (or (getf props :offset) 0))))))
+
+(defun row-record (kind props index)
+  "(:RECORD . KEY) for the row at INDEX of a table with keys, which is its record wherever it stands;
+NIL for every other row."
+  (let ((keys (when (eq kind :table) (nthcdr index (getf props :row-keys)))))
+    (when keys (cons :record (first keys)))))
 
 (defun row-selected-p (kind props index)
   "True when the row at INDEX is selected; INDEX is NIL for no row in particular."

@@ -56,6 +56,8 @@
        (when chord (list (list :shortcut handle chord)))
        (when-true (scrolls-p native) :scrollable)
        (when-true (native-strip native) :wide-strip)
+       (loop for event in (case kind (:drawing-view '(:key :pointer)) (:window '(:drop :drop-text)))
+             when (hears-p native event) collect (list :hears handle event))
        (when-true (prop native :read-only) :read-only)
        (when-true (resizable-p native) :resizable)
        (when menu (list (list :context-menu handle (native-handle menu))))
@@ -63,13 +65,15 @@
        (when-true (and (prop native :on-drop) (not (eq kind :window))) :drop-target)))))
 
 (defun tree-facts (backend)
-  "The facts of all windows. Rows are not among them: the widget they are in is."
+  "The facts of the windows the stage is for, and of the trays. Rows are not among them: the widget
+they are in is."
   (let ((stage (backend-stage backend)) (position 0) (facts '()))
     (labels ((add (native)
                (setf facts (nconc (native-facts backend native (incf position)) facts))
                (unless (member (native-kind native) +row-kinds+)
                  (mapc #'add (native-children native)))))
-      (mapc #'add (stage-roots stage)))
+      (dolist (root (stage-roots stage))
+        (when (in-stage-p stage root) (add root))))
     (loop for (kind chord) in (stage-subscriptions stage)
           when (eq kind :shortcut)
             do (push (list :subscribed (host-chord (rendered-backend-host backend) chord)) facts))
@@ -145,9 +149,17 @@ what holds the pointer."
   (let ((key (unshifted chord)))
     (or (= (length key) 1) (string= key "Space"))))
 
+(defun meant-chord (host chord)
+  "The chord of the rules' tables that CHORD stands for on HOST."
+  (or (and (eq (host-platform host) :apple)
+           (second (assoc chord +apple-keys+ :test #'equal)))
+      chord))
+
 (defun key-facts (backend chord)
-  (let ((focus (stage-focus (backend-stage backend))))
-    (append (list (list :key chord))
+  (let ((focus (stage-focus (backend-stage backend)))
+        (meant (meant-chord (rendered-backend-host backend) chord)))
+    (append (list (list :key meant))
+            (unless (equal meant chord) (list (list :pressed chord)))
             (when (plain-chord-p chord) (list (list :plain 1)))
             (when (and focus (member (native-kind focus) '(:listbox :tree)))
               (let ((row (current-row backend focus)))

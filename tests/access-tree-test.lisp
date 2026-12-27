@@ -111,16 +111,16 @@
 (deftest a-tree-of-items
   (ok (equal (nested (tree (start (window-of (letters-tree)))))
              '(:window (:label "T" :bounds (0 0 400 300))
-               (:tree (:label "Tree" :bounds (20 20 360 260) :size-of-set 4 :active-descendant 3
+               (:tree (:label "Tree" :bounds (20 20 360 260) :size-of-set 2 :active-descendant 3
                        :actions (:focus))
-                (:tree-item (:label "A" :bounds (20 42 360 24) :expanded t :selected nil :level 0
-                             :position-in-set 0 :actions (:click :collapse)))
-                (:tree-item (:label "B" :bounds (20 66 360 24) :selected nil :level 1
-                             :position-in-set 1 :actions (:click)))
-                (:tree-item (:label "C" :bounds (20 90 360 24) :selected nil :level 1
-                             :position-in-set 2 :actions (:click)))
-                (:tree-item (:label "D" :bounds (20 114 360 24) :expanded nil :selected nil
-                             :level 0 :position-in-set 3 :actions (:click :expand))))))))
+                      (:tree-item (:label "A" :bounds (20 42 360 24) :expanded t :selected nil :level 0
+                                   :position-in-set 0 :size-of-set 2 :actions (:click :collapse))
+                                  (:tree-item (:label "B" :bounds (20 66 360 24) :selected nil :level 1
+                                               :position-in-set 0 :actions (:click)))
+                                  (:tree-item (:label "C" :bounds (20 90 360 24) :selected nil :level 1
+                                               :position-in-set 1 :actions (:click))))
+                      (:tree-item (:label "D" :bounds (20 114 360 24) :expanded nil :selected nil
+                                   :level 0 :position-in-set 1 :actions (:click :expand))))))))
 
 (deftest a-window-with-an-alert
   (ok (equal (nested (tree (start (window-of (ui:button "Below" :key "b")
@@ -227,7 +227,7 @@
 
 (deftest-parametrize names-and-roles-are-ui-protocols
     ((name closed)
-     (:counter '()) (:form '()) (:todo '()) (:windows '((:text "tray"))) (:clock '())
+     (:counter '()) (:form '()) (:todo '()) (:windows '((:button "Gallery") (:menu "Tray"))) (:clock '())
      ;; what a closed details, a closed context menu and a closed list have
      (:browser '((:text "Hidden text"))) (:vocabulary '((:menu "Info")))
      (:selection '((:option "Apple") (:option "Apricot") (:option "Banana") (:option "Cherry"))))

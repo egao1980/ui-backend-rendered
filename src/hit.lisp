@@ -35,6 +35,15 @@ the same have the same picture."
   "NATIVE has the pointer until it is released: FUNCTION takes each place it goes to."
   (native nil :read-only t) (part nil :read-only t) (function nil :read-only t))
 
+(defstruct (track (:constructor make-track (native)) (:copier nil))
+  "The drawing NATIVE and what it was told of the pointer that is on it."
+  (native nil :read-only t)
+  (place nil)                           ; (X Y MODIFIERS) in the window, the newest
+  (corner nil)                          ; (X Y) of the drawing when it was told something last
+  (owed-p nil)                          ; true when it was not told yet that it is there
+  (timer nil)                           ; what will tell it
+  (buttons '()))                        ; that are down: the drawing has the pointer
+
 (defun live-parts (kind)
   "The parts of widgets of KIND the rules know. The others count as the widget itself."
   (append (list :track :scroll-thumb)

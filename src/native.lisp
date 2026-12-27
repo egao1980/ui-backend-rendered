@@ -30,6 +30,7 @@
   (extent nil)                          ; (WIDTH HEIGHT) of what is in the viewport
   (list nil)                            ; the rectangle of an open menu's list
   (strip nil)                           ; how far tabs can be scrolled that do not fit, or NIL
+  (moved nil)                           ; when a drawing was told a move last
   (picture nil)
   (account nil))                        ; its ACCOUNT for assistive clients, NIL until one asks
 
@@ -80,6 +81,10 @@
   "True when NATIVE and all above it are enabled."
   (loop for each = native then (native-parent each)
         while each always (prop each :enabled t)))
+
+(defun hears-p (native event)
+  "True when the program gave NATIVE a handler for EVENT."
+  (and (native-node native) (ui:node-handler (native-node native) event) t))
 
 (defun walk (function native)
   "Call FUNCTION on NATIVE and all below it, a parent before its children."

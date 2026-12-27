@@ -3,7 +3,7 @@
 ;;; The gallery: each program's agent script on this backend and on the headless one, the
 ;;; same tree after every step, in a normal and in a very small window.
 
-(defparameter +refused+ '(ui:drawing-view ui:tray))
+(defparameter +refused+ '())
 
 (defun call-with-placeholders (thunk)
   (handler-bind ((ui:ui-unsupported-node
@@ -52,25 +52,6 @@
         (:absent (null node))
         (:quit-p (eq (not live-p) (first arguments)))))))
 
-;;; Approved by the owner on 2026-12-26 ("Yes, until UI6", cl-stack#1241): the program :WINDOWS
-;;; has two checks that no backend without a tray can meet. As long as this backend refuses
-;;; UI:TRAY they must have the headless reference's answer (it refuses the same nodes) instead of
-;;; holding. Every other check must hold, and so must these two once the tray is accepted.
-(defparameter +checks-that-need-the-tray+
-  '((:windows (:prop ("main" "status") :string "size=(800 600) focus=T files=2 answer=NO"))
-    (:windows (:prop ("tray") :tooltip "Gallery"))))
-
-(defun gallery-check-met-p (name check run reference)
-  "Does CHECK of the program NAME hold on RUN, or is it one that needs the refused tray and has
-REFERENCE's answer?"
-  (flet ((answer (snapshot of)
-           (and (gallery-check-p snapshot (ui:ui-run-live-p of) check) t)))
-    (let ((holds (answer (core:rendered-snapshot run) run)))
-      (if (and (member (list name check) +checks-that-need-the-tray+ :test #'equal)
-               (not (ui:backend-supports-p (ui:ui-run-backend run) 'ui:tray)))
-          (eq holds (answer (headless:ui-snapshot reference) reference))
-          holds))))
-
 (defun probe-names ()
   (append (gallery:gallery-names :all t) '(:vocabulary :selection)))
 
@@ -102,7 +83,7 @@ REFERENCE's answer?"
                         (script-step reference step t)
                         (compare (format nil "after step ~D ~S" i step))))
              (dolist (check (gallery:gallery-checks name))
-               (ok (gallery-check-met-p name check run reference)
+               (ok (gallery-check-p (core:rendered-snapshot run) (ui:ui-run-live-p run) check)
                    (format nil "the gallery's own check holds: ~S" check)))
              (when all-same (incf programs-ok)))))))
     (values programs programs-ok commits commits-ok)))

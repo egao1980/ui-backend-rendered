@@ -9,6 +9,12 @@
 (defparameter +most-paragraphs+ 100000
   "No more are laid out before all are forgotten, when nothing says which texts show.")
 
+(defparameter +pointer-rate+ 60
+  "The moves of the pointer a drawing hears in a second at most, when it does not say.")
+
+(defparameter +half-turn+ 180
+  "In degrees.")
+
 (defparameter +emoji-style+ (code-char #xFE0F)
   "What makes a sign an emoji. Its category is that of a mark, and it is none of its own.")
 

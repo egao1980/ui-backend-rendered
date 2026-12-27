@@ -212,16 +212,16 @@ or a popover; the menu items set it."
     (ok (eq (and (ui:backend-supports-p (make-backend) class) t)
             (not (eq (second row) :refused))))))
 
-(defun with-a-drawing ()
-  (window-of (ui:text "before" :key "a") (ui:drawing-view :key "drawing")
+(defun with-raw-html ()
+  (window-of (ui:text "before" :key "a") (canvas:el :p nil "raw")
              (ui:text "after" :key "b")))
 
 (deftest a-node-the-core-refuses
-  (ok (signals (start (with-a-drawing)) 'ui:ui-unsupported-node))
+  (ok (signals (start (with-raw-html)) 'ui:ui-unsupported-node))
   (flet ((with-restart (name)
            (handler-bind ((ui:ui-unsupported-node
                             (lambda (c) (invoke-restart (find-restart name c)))))
-             (start (with-a-drawing)))))
+             (start (with-raw-html)))))
     (ok (equal (texts (picture (with-restart 'ui:use-placeholder)))
-               '("before" "drawing-view" "after")))
+               '("before" "html-element" "after")))
     (ok (equal (texts (picture (with-restart 'ui:skip-node))) '("before" "after")))))
