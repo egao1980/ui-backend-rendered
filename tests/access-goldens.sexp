@@ -100,7 +100,7 @@
  (:window (:label "Windows" :bounds (0 0 640 480))
   (:menu-bar (:bounds (0 0 640 33))
    (:menu-item (:label "File" :bounds (2 2 50 28) :expanded nil :has-popup :menu :actions (:click :expand))))
-  (:label (:value "size=(800 600) focus=T files=2 answer=NIL" :bounds (20 53 600 20)))))
+  (:label (:value "size=(800 600) focus=T files=2 answer=NO" :bounds (20 53 600 20)))))
 (:clock :start
  (:window (:label "Clock" :bounds (0 0 640 480))
   (:label (:value "0" :bounds (20 20 600 20)))
@@ -120,8 +120,8 @@
    (:text-run (:value "" :bounds (30 64 0 20) :actions (:scroll-into-view) :character-lengths nil :word-starts nil :text-direction :left-to-right :character-positions nil :character-widths nil)))
   (:text-input (:label "Search" :bounds (20 100 600 28) :actions (:focus :set-value :replace-selected-text :set-text-selection) :text-selection ((6 . 0) (6 . 0)))
    (:text-run (:value "" :bounds (30 104 0 20) :actions (:scroll-into-view) :character-lengths nil :word-starts nil :text-direction :left-to-right :character-positions nil :character-widths nil)))
-  (:label (:value "drawing-view" :bounds (20 140 600 20)))
-  (:label (:value "drawing-view: Plot" :bounds (20 172 600 20)))))
+  (:image (:bounds (20 140 600 0)))
+  (:image (:label "Plot" :bounds (20 152 600 0)))))
 (:unlabelled :end
  (:window (:label "Unlabelled" :bounds (0 0 640 480))
   (:button (:bounds (20 20 26 28) :actions (:click :focus)))
@@ -129,8 +129,8 @@
    (:text-run (:value "" :bounds (30 64 0 20) :actions (:scroll-into-view) :character-lengths nil :word-starts nil :text-direction :left-to-right :character-positions nil :character-widths nil)))
   (:text-input (:label "Search" :bounds (20 100 600 28) :actions (:focus :set-value :replace-selected-text :set-text-selection) :text-selection ((6 . 0) (6 . 0)))
    (:text-run (:value "" :bounds (30 104 0 20) :actions (:scroll-into-view) :character-lengths nil :word-starts nil :text-direction :left-to-right :character-positions nil :character-widths nil)))
-  (:label (:value "drawing-view" :bounds (20 140 600 20)))
-  (:label (:value "drawing-view: Plot" :bounds (20 172 600 20)))))
+  (:image (:bounds (20 140 600 0)))
+  (:image (:label "Plot" :bounds (20 152 600 0)))))
 (:catalog :start
  (:window (:label "Catalog" :bounds (0 0 640 480) :clips-children t :scroll-y 0 :scroll-y-min 0 :scroll-y-max 199580 :actions (:scroll-up :scroll-down :set-scroll-offset))
   (:label (:value "Picked: nothing" :bounds (20 20 600 20) :actions (:scroll-into-view)))
