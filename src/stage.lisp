@@ -157,6 +157,9 @@ whether a commit came since, and the :TEXT and :VALUE the program gave before.")
         for above = (native-parent each)
         unless above return each))
 
+;; what each settling does for every native
+(declaim (inline walk-stage))
+
 (defun walk-stage (function stage)
   "Call FUNCTION on the natives of STAGE's window; on all there are when it is for any window."
   (cond ((not (stage-many-p stage))

@@ -382,3 +382,12 @@
       (heard)
       (change run :set :open nil)
       (heard))))
+
+;;; ---- a merged name ----
+
+(deftest a-merged-name-is-of-what-shows
+  (let ((run (start (window-of (ui:stack (list (ui:text "Two") (ui:text "unseen" :visible nil)
+                                               (ui:details "More" (list (ui:text "folded")))
+                                               (ui:text "words"))
+                                         :key "x" :a11y '(:merge t))))))
+    (ok (equal (name-of (second (nodes-of (tree run)))) "Two More words"))))
