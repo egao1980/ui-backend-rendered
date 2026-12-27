@@ -38,12 +38,14 @@
           do (ui:ui-set-node-fact run :display path name value)))
 
 (defun queue-facts (backend)
-  "Report the facts when the run comes to it, once however often this is called before."
-  (let ((stage (backend-stage backend)) (run (backend-run backend)))
-    (unless (stage-facts-queued-p stage)
-      (setf (stage-facts-queued-p stage) t)
+  "Report the facts when the run comes to it, once however often this is called before. The run has
+one display: it is the active window."
+  (let ((shared (stage-shared (backend-stage backend))) (run (backend-run backend)))
+    (unless (shared-facts-queued-p shared)
+      (setf (shared-facts-queued-p shared) t)
       (ui:ui-call (lambda ()
-                    (setf (stage-facts-queued-p stage) nil)
-                    (when (eq stage (backend-stage backend))
-                      (report-facts backend run)))
+                    (setf (shared-facts-queued-p shared) nil)
+                    (when (eq shared (stage-shared (backend-stage backend)))
+                      (with-stage (backend (active-stage shared))
+                        (report-facts backend run))))
                   :run run))))

@@ -65,13 +65,15 @@
        (when-true (and (prop native :on-drop) (not (eq kind :window))) :drop-target)))))
 
 (defun tree-facts (backend)
-  "The facts of all windows. Rows are not among them: the widget they are in is."
+  "The facts of the windows the stage is for, and of the trays. Rows are not among them: the widget
+they are in is."
   (let ((stage (backend-stage backend)) (position 0) (facts '()))
     (labels ((add (native)
                (setf facts (nconc (native-facts backend native (incf position)) facts))
                (unless (member (native-kind native) +row-kinds+)
                  (mapc #'add (native-children native)))))
-      (mapc #'add (stage-roots stage)))
+      (dolist (root (stage-roots stage))
+        (when (in-stage-p stage root) (add root))))
     (loop for (kind chord) in (stage-subscriptions stage)
           when (eq kind :shortcut)
             do (push (list :subscribed (host-chord (rendered-backend-host backend) chord)) facts))

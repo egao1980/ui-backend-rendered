@@ -59,8 +59,26 @@ the run puts back a value the program did not take, but not one it was refused t
           (show-cursor backend hit)
           t)))))
 
-(defun settle (backend)
-  "Layout, rules, focus, picture, and what the host is told."
+(defun put-away (backend)
+  "Nothing of the window shows, or there is none: end what the user was at in it. Its focus comes
+back with it, and the host may show it as another window then, so nothing counts as told."
+  (let ((stage (backend-stage backend)))
+    (drop-lost-composition backend)
+    (drop-the-gone backend)
+    (release stage)
+    (drop-track backend)
+    (hide-tooltip backend)
+    (forget-ranges backend)
+    (setf (stage-open-menu stage) nil (stage-menu-anchor stage) nil (stage-open-list stage) nil)
+    (arrange-window backend)
+    (judge-tree backend)
+    (keep-focus backend)
+    (setf (stage-entries stage) '() (stage-damage stage) '()
+          (stage-pointer stage) nil (stage-hover stage) nil (stage-cursor stage) :default
+          (stage-text-input stage) nil (stage-caret-place stage) nil
+          (stage-stale-p stage) nil)))
+
+(defun settle-shown (backend)
   (let ((stage (backend-stage backend)))
     (drop-lost-composition backend)
     (drop-the-gone backend)
@@ -85,3 +103,59 @@ the run puts back a value the program did not take, but not one it was refused t
     (watch-ranges backend)
     (forget-texts backend)
     (tell-clients backend)))
+
+(defun settle (backend)
+  "Layout, rules, focus, picture, and what the host is told, for the window that is meant."
+  (let ((stage (backend-stage backend)))
+    (cond ((stage-gone-p stage) nil)
+          ((and (stage-many-p stage) (null (shown-window stage))) (put-away backend))
+          (t (settle-shown backend)))))
+
+;;; ---- all windows ----
+
+(defun close-stage (backend stage)
+  "The window of STAGE went, and what waits for a time in it with it."
+  (with-stage (backend stage)
+    (hide-tooltip backend)
+    (forget-ranges backend)
+    (drop-track backend)
+    (release stage))
+  (setf (stage-gone-p stage) t
+        (stage-window stage) nil
+        (stage-entries stage) '() (stage-damage stage) '()
+        (stage-focus stage) nil (stage-hover stage) nil
+        (stage-composition stage) nil))
+
+(defun follow-windows (backend)
+  "Where several windows show, each that was shown once has a stage as long as it is in the tree."
+  (let ((shared (stage-shared (backend-stage backend))))
+    (when (shared-many-p shared)
+      (let* ((before (shared-stages shared))
+             (now (loop for root in (shared-roots shared)
+                        for known = (find root before :key #'stage-root)
+                        when (or known (and (eq (native-kind root) :window)
+                                            (native-visible-p root)))
+                          collect (or known (make-stage backend shared root)))))
+        (setf (shared-stages shared) now)
+        (dolist (stage (set-difference before now))
+          (close-stage backend stage))
+        (when (and (shared-active shared) (null (shown-window (shared-active shared))))
+          (setf (shared-active shared) nil))
+        (return-to-active backend)))))
+
+(defun settle-windows (backend)
+  "Settle every window something was changed in. One that does not show can wait, once it is put
+away."
+  (let* ((stage (backend-stage backend)) (shared (stage-shared stage)))
+    (if (shared-many-p shared)
+        (dolist (each (all-stages stage))
+          (when (and (stage-stale-p each)
+                     (or (stage-window each) (shown-window each)
+                         (eq each (active-stage shared))))
+            (with-stage (backend each) (settle backend))))
+        (settle backend))))
+
+(defun judge-windows (backend)
+  "Every window hears of what all of them know."
+  (dolist (stage (all-stages (backend-stage backend)))
+    (with-stage (backend stage) (judge-tree backend))))

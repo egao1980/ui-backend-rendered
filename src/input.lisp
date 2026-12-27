@@ -116,7 +116,7 @@
                                    (setf (stage-rest-timer stage) nil)
                                    (when (mounted-p backend holder)
                                      (setf (stage-tooltip stage) holder)
-                                     (settle backend))))))))
+                                     (with-stage (backend stage) (settle backend)))))))))
 
 ;;; ---- the cursor ----
 
@@ -258,11 +258,13 @@ than before."
 
 (defmethod handle-event ((name (eql :window-focus)) backend &key focused)
   (let ((stage (backend-stage backend)))
-    (unless focused
-      (hide-tooltip backend)
-      (end-composition backend)
-      (when (stage-focus stage) (end-run (stage-focus stage)))
-      (release stage))
+    (cond ((not focused)
+           (hide-tooltip backend)
+           (end-composition backend)
+           (when (stage-focus stage) (end-run (stage-focus stage)))
+           (release stage))
+          ((stage-window stage)
+           (setf (shared-active (stage-shared stage)) stage)))
     (setf (stage-window-focused-p stage) (and focused t))
     (when (stage-window stage)
       (send backend (stage-window stage) :focus (and focused t)))))
@@ -271,35 +273,46 @@ than before."
   (let* ((stage (backend-stage backend)) (window (stage-window stage))
          (rectangle (and window (native-rectangle window)))
          ;; what was asked for last; the window may not have that size when it cannot
-         (now (list (or (rendered-backend-width backend) (third rectangle))
-                    (or (rendered-backend-height backend) (fourth rectangle))))
+         (now (list (or (stage-width stage) (third rectangle))
+                    (or (stage-height stage) (fourth rectangle))))
          (other-p (not (equal (list width height) now))))
     (when other-p
-      (setf (slot-value backend 'width) width
-            (slot-value backend 'height) height
-            (stage-stale-p stage) t))
+      (setf (stage-width stage) width
+            (stage-height stage) height
+            (stage-stale-p stage) t)
+      ;; the only window has its size also in the next run
+      (unless (stage-many-p stage)
+        (setf (slot-value backend 'width) width
+              (slot-value backend 'height) height)))
     ;; while the user still pulls at the edge the program hears nothing
     (when (and window (not live) (or other-p (stage-live-size-p stage)))
       (send backend window :resize width height))
     (setf (stage-live-size-p stage) live)))
 
 (defmethod handle-event ((name (eql :scale)) backend &key scale)
-  (unless (= scale (rendered-backend-scale backend))
-    (setf (slot-value backend 'scale) scale
-          ;; the units are the same, the pixels are not
-          (stage-caret-place (backend-stage backend)) nil)
-    (renew-context backend)))
+  (let ((stage (backend-stage backend)))
+    (unless (= scale (stage-scale stage))
+      (setf (stage-scale stage) scale
+            ;; the units are the same, the pixels are not
+            (stage-caret-place stage) nil)
+      (unless (stage-many-p stage) (setf (slot-value backend 'scale) scale))
+      (renew-context backend stage))))
+
+(defun renew-contexts (backend)
+  "Every window is drawn with the theme and the scheme there are now."
+  (dolist (stage (all-stages (backend-stage backend)))
+    (renew-context backend stage)))
 
 (defmethod handle-event ((name (eql :appearance)) backend &key appearance)
   (setf (slot-value backend 'scheme) appearance)
   (unless (member :theme (backend-given backend))
     (setf (slot-value backend 'theme) (host-theme (rendered-backend-host backend))))
-  (renew-context backend))
+  (renew-contexts backend))
 
 (defmethod handle-event ((name (eql :theme)) backend &key theme)
   (setf (slot-value backend 'theme) theme)
   (pushnew :theme (backend-given backend))
-  (renew-context backend))
+  (renew-contexts backend))
 
 (defmethod handle-event ((name (eql :close)) backend &key)
   (let ((window (stage-window (backend-stage backend))))
@@ -323,14 +336,18 @@ be slower than the program: nothing need be there."
   "Call FUNCTION, which does what the input NAME asks -> its value, and the events the run took,
 (KEY-PATH EVENT . PAYLOAD) each, in their order."
   (let ((stage (backend-stage backend)) (*taken* '()) (value nil))
-    (let ((*entering* t))
-      (empty-outbox backend)
-      (end-answer backend)
-      (setf value (funcall function))
-      ;; both are about the very next event
-      (unless (eq name :key) (setf (stage-used-chord stage) nil))
-      (unless (eq name :composition) (setf (stage-composed-p stage) nil))
-      (settle backend))
+    ;; all of it is about the window that is meant now, whichever is the active one after it
+    (with-stage (backend stage)
+      (let ((*entering* t))
+        (empty-outbox backend)
+        (end-answer backend)
+        (setf value (funcall function))
+        ;; both are about the very next event
+        (unless (eq name :key) (setf (stage-used-chord stage) nil))
+        (unless (eq name :composition) (setf (stage-composed-p stage) nil))
+        (settle backend)
+        ;; the theme is the other windows' too
+        (when (stage-many-p stage) (settle-windows backend))))
     ;; after the layout: UI-CALL runs it at once when the run is idle
     (queue-facts backend)
     (values value (reverse *taken*))))

@@ -75,10 +75,11 @@ at the width it has now. A text that is as large as the one before is no new lay
 
 (defun forget-places (backend)
   "What the layout set, before it is set again: a native that does not show has no place."
-  (loop for native being the hash-values of (stage-natives (backend-stage backend))
-        do (setf (native-path native) nil
-                 (native-viewport-path native) nil
-                 (native-given native) '())))
+  (walk-stage (lambda (native)
+                (setf (native-path native) nil
+                      (native-viewport-path native) nil
+                      (native-given native) '()))
+              (backend-stage backend)))
 
 (defun lay-out (backend window)
   "Bring the layout tree of WINDOW up to date, solving only when a box or the size differs. True
@@ -116,8 +117,10 @@ when it was solved."
 
 (defun viewport-natives (backend)
   "The natives whose children the layout tree scrolls."
-  (loop for native being the hash-values of (stage-natives (backend-stage backend))
-        when (native-viewport-path native) collect native))
+  (let ((natives '()))
+    (walk-stage (lambda (native) (when (native-viewport-path native) (push native natives)))
+                (backend-stage backend))
+    (nreverse natives)))
 
 (defun scroll-tree (backend)
   "Give the layout tree the offsets of the natives. True when one differs."
@@ -166,12 +169,13 @@ where its caret is shown."
 (defun hold-offsets (backend)
   "Hold every offset. True when one changed."
   (let ((changed nil))
-    (loop for native being the hash-values of (stage-natives (backend-stage backend))
-          do (when (view native :scroll)
-               (let ((held (held-offset native)))
-                 (unless (equal held (offset native))
-                   (setf (view native :scroll) held changed t)
-                   (note-offset backend native)))))
+    (walk-stage (lambda (native)
+                  (when (view native :scroll)
+                    (let ((held (held-offset native)))
+                      (unless (equal held (offset native))
+                        (setf (view native :scroll) held changed t)
+                        (note-offset backend native)))))
+                (backend-stage backend))
     changed))
 
 ;;; ---- places ----
@@ -353,11 +357,12 @@ of a menu in a list beside its line. Items without room are scrolled."
 (defun place-all (backend window)
   "Every native of WINDOW gets its place; what does not show has none."
   (let ((stage (backend-stage backend)))
-    (loop for native being the hash-values of (stage-natives stage)
-          do (setf (native-rectangle native) nil
-                   (native-viewport native) nil
-                   (native-extent native) nil
-                   (native-list native) nil))
+    (walk-stage (lambda (native)
+                  (setf (native-rectangle native) nil
+                        (native-viewport native) nil
+                        (native-extent native) nil
+                        (native-list native) nil))
+                stage)
     (place backend window 0 0)
     (let ((whole (native-rectangle window)))
       (when whole
@@ -369,16 +374,11 @@ of a menu in a list beside its line. Items without room are scrolled."
           (when (and native (native-rectangle native))
             (place-option-list backend native whole)))))))
 
-(defun shown-windows (stage)
-  "The windows that can be shown, in the order of the tree."
-  (remove-if-not (lambda (native)
-                   (and (eq (native-kind native) :window) (native-visible-p native)))
-                 (stage-roots stage)))
-
-(defun shown-window (stage)
-  "The window that shows: the one chosen as long as it is there, else the first."
-  (let ((windows (shown-windows stage)))
-    (or (find (stage-window stage) windows) (first windows))))
+(defun pane-filled-somewhere-p (stage)
+  (walk-stage (lambda (native)
+                (when (pane-filled-p native) (return-from pane-filled-somewhere-p t)))
+              stage)
+  nil)
 
 (defun arrange-window (backend)
   "Lay out and place the window shown. An offset that was too large is held, which moves
@@ -388,8 +388,7 @@ what is in the viewport but solves nothing."
     (when window
       (when (and (stage-stale-p stage)
                  (lay-out backend window)
-                 (loop for native being the hash-values of (stage-natives stage)
-                       thereis (pane-filled-p native)))
+                 (pane-filled-somewhere-p stage))
         ;; solves only when the height of such a pane is another one
         (lay-out backend window))
       (when (scroll-tree backend) (update-tree (stage-tree stage)))

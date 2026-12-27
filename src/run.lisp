@@ -8,11 +8,18 @@
     (check-type backend rendered-backend)
     backend))
 
-(defun native-at (run key-path)
-  "The native mounted at KEY-PATH, or NIL."
+(defun mounted-at (run key-path)
+  "The native mounted at KEY-PATH in any window, or NIL."
   (check-type key-path list)
   (let ((handle (and key-path (ui:ui-handle run key-path))))
     (and handle (find-native (run-backend run) handle))))
+
+(defun native-at (run key-path)
+  "The native mounted at KEY-PATH in the window that is meant or in a tray, or NIL."
+  (let ((native (mounted-at run key-path)))
+    (and native
+         (in-stage-p (backend-stage (run-backend run)) (root-of native))
+         native)))
 
 (defun path-of (run native)
   (and native (key-path run native)))

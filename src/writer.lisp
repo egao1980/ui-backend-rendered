@@ -84,14 +84,15 @@ combobox NATIVE: it gave none before either, and the run only takes back what th
 (defun deliver (backend native event value)
   "Tell the program. What it sets before the next input is its answer, also while it is told."
   (when (mounted-p backend native)
-    (let* ((stage (backend-stage backend)) (before (stage-answering stage)))
-      (expect-answer stage native)
-      ;; nobody took it: an answer to the event before it is still one
-      (unless (send backend native event value)
-        (setf (stage-answering stage) before)))))
+    (with-stage (backend (stage-of backend native))
+      (let* ((stage (backend-stage backend)) (before (stage-answering stage)))
+        (expect-answer stage native)
+        ;; nobody took it: an answer to the event before it is still one
+        (unless (send backend native event value)
+          (setf (stage-answering stage) before))))))
 
 (defun empty-outbox (backend)
-  "Tell the program what could not be told when it happened."
+  "Tell the program what could not be told when it happened, in whichever window that was."
   (let ((stage (backend-stage backend)))
     (loop while (stage-outbox stage)
           do (apply #'deliver backend (pop (stage-outbox stage))))))
@@ -102,12 +103,12 @@ is the cause: a commit is not to be changed while it is made, and what a person 
 agent's."
   (if *entering*
       (deliver backend native event value)
-      (let ((stage (backend-stage backend)))
-        (setf (stage-outbox stage)
-              (append (stage-outbox stage) (list (list native event value))))
+      (let ((shared (stage-shared (backend-stage backend))))
+        (setf (shared-outbox shared)
+              (append (shared-outbox shared) (list (list native event value))))
         (ui:ui-run-enqueue-call (backend-run backend)
                                 (lambda ()
-                                  (when (eq stage (backend-stage backend))
+                                  (when (eq shared (stage-shared (backend-stage backend)))
                                     (empty-outbox backend)))))))
 
 ;;; ---- writing ----
@@ -119,7 +120,7 @@ agent's."
     (:file-chooser (setf (view native :path) text (view native :chosen) nil)
                    (changed backend native))
     (t (set-prop native :value text)
-       (setf (stage-stale-p (backend-stage backend)) t)))
+       (mark-stale backend native)))
   (setf (view native :seen) text))
 
 (defun show-given (backend native event given)
@@ -219,12 +220,14 @@ also when its label was there before."
   "Take over what the program set in the commit that is there now. An answer it has given by now
 is the whole of it when the next input comes."
   (let ((stage (backend-stage backend)))
-    (loop for answering in (stage-answering stage)
-          do (setf (second answering) t))
+    (dolist (each (all-stages stage))
+      (loop for answering in (stage-answering each)
+            do (setf (second answering) t)))
     (loop while (stage-touched stage)
           for native = (pop (stage-touched stage))
           when (mounted-p backend native)
-            do (adopt backend native :program))))
+            do (with-stage (backend (stage-of backend native))
+                 (adopt backend native :program)))))
 
 (defun end-answer (backend)
   "A new input: what the program sets from now on is no answer to the last one, if it had its say."
@@ -330,10 +333,12 @@ otherwise now and then."
          (composition (stage-composition stage)))
     (when (or (stage-texts-gone-p stage) (> (context-laid-out context) +kept-data+))
       (setf (stage-texts-gone-p stage) nil)
-      (keep-texts context
-                  (loop for native being the hash-values of (stage-natives stage)
-                        when (and (member (native-kind native) +text-kinds+)
-                                  (null (native-secrecy native)))
-                          collect (real-text backend native)
-                          and when (and composition (eq native (composition-native composition)))
-                                collect (getf (composition-states backend native) :composed))))))
+      (let ((texts '()))
+        (walk-stage (lambda (native)
+                      (when (and (member (native-kind native) +text-kinds+)
+                                 (null (native-secrecy native)))
+                        (push (real-text backend native) texts)
+                        (when (and composition (eq native (composition-native composition)))
+                          (push (getf (composition-states backend native) :composed) texts))))
+                    stage)
+        (keep-texts context texts)))))

@@ -31,16 +31,17 @@
 
 (defun rest-from-moves (backend track)
   "Hold the moves back for a while, then tell the newest of those that came."
-  (let ((rate (prop (track-native track) :pointer-rate)))
+  (let ((rate (prop (track-native track) :pointer-rate)) (stage (backend-stage backend)))
     (setf (track-timer track)
           (ui:backend-schedule
            backend (/ (if (typep rate '(real (0))) rate +pointer-rate+))
            (lambda ()
              (setf (track-timer track) nil)
              (when (track-owed-p track)
-               (if (drawing-live-p backend (track-native track))
-                   (progn (tell-owed-move backend track) (rest-from-moves backend track))
-                   (setf (track-owed-p track) nil))))))))
+               (with-stage (backend stage)
+                 (if (drawing-live-p backend (track-native track))
+                     (progn (tell-owed-move backend track) (rest-from-moves backend track))
+                     (setf (track-owed-p track) nil)))))))))
 
 (defun track-move (backend track place)
   (setf (track-place track) place)

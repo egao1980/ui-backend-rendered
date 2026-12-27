@@ -203,3 +203,182 @@
     (ok (equal (on "Ctrl+c" "Ctrl+c") '(:click)))
     (ok (null (on "Ctrl+c" "Meta+c")) "Command is not Ctrl for the program")
     (ok (null (on "Mod+c" "Ctrl+c")))))
+
+;;; ---- several windows ----
+
+(defclass window-host (platform-host) ()
+  (:documentation "Notes (CALL WINDOW) for all that is about a window."))
+
+(macrolet ((note (&rest calls)
+             `(progn
+                ,@(loop for (name function . lambda-list) in calls
+                        collect `(defmethod ,function :after ((host window-host) ,@lambda-list)
+                                   (when (host-run host)
+                                     (push (list ,name (core:rendered-window (host-run host)))
+                                           (newest-notes host))))))))
+  (note (:cursor core:host-set-cursor shape)
+        (:caret core:host-place-input-method x y width height)
+        (:text-input core:host-set-text-input type &key &allow-other-keys)
+        (:cancel core:host-cancel-composition)
+        (:tree core:host-accessibility-changed)))
+
+(defun window-host (&rest abilities)
+  (make-instance 'window-host :scale 1 :appearance :light :theme canvas:*default-theme*
+                              :abilities (list* :windows abilities)))
+
+(deftest the-host-is-told-inside-the-window
+  (let* ((host (window-host)) (run (start-many host)))
+    (flet ((told-of (key function)
+             (notes host)
+             (core:with-rendered-window (run (list key)) (funcall function))
+             (let ((notes (remove-if-not #'consp (notes host))))
+               (ok (every (lambda (note) (equal (second note) (list key))) notes))
+               (remove-duplicates (mapcar #'first notes)))))
+      (ok (null (set-difference '(:cursor :caret :tree)
+                                (told-of "two" (lambda ()
+                                                 (tree run)
+                                                 (click run '("two" "f")))))))
+      (told-of "two" (lambda () (input run :composition :text "x" :start 1 :length 0)))
+      (ok (null (core:rendered-composition run)) "nothing is composed in the active window")
+      (told-of "one" (lambda () (press run "Tab")))
+      (ok (core:with-rendered-window (run '("two")) (core:rendered-composition run)))
+      (ok (member :cancel (told-of "two" (lambda () (input run :window-focus :focused nil))))))))
+
+(deftest a-node-of-another-window-has-no-place
+  (let ((run (start-many)))
+    (ok (core:rendered-rectangle run '("one" "b")))
+    (ok (null (core:rendered-rectangle run '("two" "b"))))
+    (ok (null (core:rendered-visible-rectangle run '("two" "b"))))
+    (ok (null (core:rendered-scroll run '("two" "l"))))
+    (ok (null (core:rendered-draw-list run '("two"))))
+    (core:with-rendered-window (run '("two"))
+      (ok (core:rendered-rectangle run '("two" "b")))
+      (ok (null (core:rendered-rectangle run '("one" "b")))))))
+
+(deftest a-window-hidden-and-shown-again
+  (let ((run (start-many)))
+    (core:with-rendered-window (run '("two"))
+      (input run :window-focus :focused t)
+      (input run :resize :width 300 :height 280)
+      (click run '("two" "f"))
+      (input run :text :text "Z")
+      (input run :pointer-move :x 20 :y 20))
+    (let ((before (core:with-rendered-window (run '("two")) (window-state run))))
+      (change run :set :hidden "two")
+      (ok (equal (core:rendered-window run) '("one")) "the active one went")
+      (ok (null (core:with-rendered-window (run '("two")) t)))
+      (change run :set :hidden nil)
+      (ok (equal (core:rendered-window run) '("one")) "until it gets the focus")
+      (let ((after (core:with-rendered-window (run '("two")) (window-state run))))
+        (ok (equal (different before after) '(:hover))
+            "its focus, its text and its size are there; the pointer is not")))))
+
+(deftest what-waits-goes-with-its-window
+  (dolist (how '(:gone :hidden))
+    (let ((run (start-many)))
+      (core:with-rendered-window (run '("two"))
+        (multiple-value-bind (x y) (centre run '("two" "o"))
+          (input run :pointer-move :x x :y y)))
+      (ok (core:rendered-next-timer run))
+      (change run :set how "two")
+      (ok (null (core:rendered-next-timer run))))))
+
+(deftest a-close-that-the-program-follows-at-once
+  ;; the window goes while its own event is handled
+  (let* ((host (window-host))
+         (run (start-with host (program (lambda (model)
+                                          (loop for key in '("one" "two")
+                                                unless (equal key (getf model :gone))
+                                                  collect (ui:window (list (ui:text key :key "t"))
+                                                                     :key key
+                                                                     :on-close (list :set :gone key))))
+                                        :update #'set-update))))
+    (core:with-rendered-window (run '("one"))
+      (input run :window-focus :focused t)
+      (input run :close)
+      (ok (null (core:rendered-window run)))
+      (ok (null (picture run)))
+      (ok (null (input run :key :chord "Tab"))))
+    (ok (equal (core:rendered-windows run) '(("two"))))
+    (ok (equal (core:rendered-window run) '("two")))))
+
+(deftest a-drawing-in-another-window
+  (let ((run (start-with (platform-host :windows)
+                         (program (lambda (model)
+                                    (declare (ignore model))
+                                    (loop for key in '("one" "two")
+                                          collect (ui:window
+                                                   (list (sketch "s" (list :draw-list (square)
+                                                                           :width 40 :height 30)
+                                                                 :pointer key))
+                                                   :key key)))))))
+    (flet ((said () (length (program-log (ui:ui-run-program run)))))
+      (core:with-rendered-window (run '("two"))
+        (multiple-value-bind (x y) (centre run '("two" "s"))
+          (dotimes (i 3) (input run :pointer-move :x (+ x i) :y y))))
+      (let ((before (said)))
+        (advance run 1/10)
+        (ok (= (said) (1+ before)) "the move that was held back, in no window's name")))))
+
+(deftest an-agent-writes-in-another-window
+  (let ((run (start-on (make-backend :host (platform-host :windows))
+                       (program (lambda (model)
+                                  (loop for key in '(:one :two)
+                                        collect (ui:window
+                                                 (list (ui:text-input "f" :key "f"
+                                                                          :value (getf model key "abc")
+                                                                          :on-change (list :set key)))
+                                                 :key (string-downcase key))))
+                                :update #'set-update)
+                       :agent-access :act)))
+    (ui:ui-act '("two" "f") :change :value "pear" :run run)
+    (ui:ui-run-step run)
+    (ok (member "pear" (core:with-rendered-window (run '("two")) (texts (picture run)))
+                :test #'equal))
+    (ok (not (shows-p run "pear")))
+    ;; a person's undo in that window takes it back
+    (core:with-rendered-window (run '("two"))
+      (press run "Ctrl+z")
+      (ok (shows-p run "abc")))))
+
+(deftest a-secret-in-another-window
+  (flet ((fields (keys &rest options)
+           (start-with (apply #'platform-host options)
+                       (program (lambda (model)
+                                  (declare (ignore model))
+                                  (loop for key in keys
+                                        collect (ui:window
+                                                 (list (ui:text-input "f" :key "f" :value "pear"
+                                                                          :a11y (when (equal key "two")
+                                                                                  '(:secret t))))
+                                                 :key key)))))))
+    (let ((run (fields '("one" "two") :windows)))
+      (dolist (key '("one" "two"))
+        (ok (equal (core:with-rendered-window (run (list key))
+                     (core:rendered-draw-list run nil t))
+                   (core:rendered-draw-list (fields (list key)) nil t)))))))
+
+(deftest a-tray-with-no-window
+  (let ((run (start-with
+              (platform-host :windows :tray)
+              (program (lambda (model)
+                         (list* (ui:tray :key "tray"
+                                         :menu (ui:menu "M" (list (ui:menu-item "Quit" :key "q"
+                                                                                       :shortcut "Ctrl+q"
+                                                                                       :on-click :quit))
+                                                        :key "m"))
+                                (when (getf model :open)
+                                  (list (ui:window (list (ui:text "t" :key "t")) :key "main")))))
+                       :update #'set-update))))
+    (flet ((heard ()
+             (ok (equal (input run :tray :key-path '("tray" "m" "q"))
+                        '((("tray" "m" "q") :click))))
+             (ok (equal (press run "Ctrl+q") '((("tray" "m" "q") :click))))))
+      (ok (null (core:rendered-window run)))
+      (ok (null (core:rendered-windows run)))
+      (heard)
+      (change run :set :open t)
+      (ok (equal (core:rendered-window run) '("main")))
+      (heard)
+      (change run :set :open nil)
+      (heard))))

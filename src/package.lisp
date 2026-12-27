@@ -20,6 +20,7 @@ the core (accessibility as data)\" in cl-stack's docs/capabilities/ui.md.")
    #:host-clipboard-text #:host-scale-factor #:host-appearance #:host-theme #:host-measurer
    #:host-place-input-method #:host-set-text-input #:host-cancel-composition
    #:host-platform #:host-accessibility-changed
+   #:host-activate-window #:host-trays-changed
    #:recording-host #:make-recording-host #:recording-host-calls #:reset-recording-host
    ;; a run: input, picture, and what an agent or a test reads
    #:rendered-input #:rendered-explain
@@ -31,6 +32,9 @@ the core (accessibility as data)\" in cl-stack's docs/capabilities/ui.md.")
    #:rendered-text-lines
    #:rendered-composition #:rendered-undo-counts
    #:rendered-scroll #:rendered-layout-report #:rendered-snapshot
+   #:rendered-trays
+   ;; which window all of these mean
+   #:rendered-windows #:with-rendered-window #:call-with-rendered-window
    ;; a run for an assistive client
    #:rendered-accessibility-tree #:rendered-accessibility-update #:rendered-accessibility-act
    ;; one widget, with no run
@@ -38,4 +42,4 @@ the core (accessibility as data)\" in cl-stack's docs/capabilities/ui.md.")
    #:draw-context-measurer #:draw-context-scale #:draw-context-images
    #:draw-widget #:widget-size #:widget-parts #:widget-theme #:widget-kind
    ;; data
-   #:rendered-widgets #:rendered-rules #:rendered-accessibility-words #:rendered-windows #:call-with-rendered-window #:with-rendered-window #:host-activate-window #:rendered-trays #:host-trays-changed))
+   #:rendered-widgets #:rendered-rules #:rendered-accessibility-words))

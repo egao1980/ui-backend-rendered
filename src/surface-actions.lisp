@@ -100,12 +100,16 @@ it stays while a menu of the same tree is open."
   (let* ((stage (backend-stage backend))
          (windows (shown-windows stage)))
     (when (rest windows)
-      (setf (stage-window stage)
-            (nth (mod (+ (position (stage-window stage) windows)
-                         (if (eq action :window-next) 1 -1))
-                      (length windows))
-                 windows)
-            (stage-stale-p stage) t))))
+      (let ((next (nth (mod (+ (position (stage-window stage) windows)
+                               (if (eq action :window-next) 1 -1))
+                            (length windows))
+                       windows)))
+        (if (stage-many-p stage)
+            ;; the host says when it has the focus
+            (host-activate-window (rendered-backend-host backend)
+                                  (key-path (backend-run backend) next))
+            (setf (stage-window stage) next
+                  (stage-stale-p stage) t))))))
 
 ;;; ---- chords the program asked for ----
 
