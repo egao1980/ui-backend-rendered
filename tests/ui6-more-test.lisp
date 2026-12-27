@@ -640,6 +640,17 @@
     (give-rows run '("Cid" 41) '("Ada" 36))
     (ok (equal (name-of (focused-node (tree run))) "Cid, 41") "and that is the record from then on")))
 
+(deftest records-that-come-and-go
+  ;; the ids of those that went are let go of in time; those that stay keep theirs
+  (let* ((run (start-people :row-key #'first)) (client (make-client run))
+         (ada (ids-of-row (row-ids (client-tree client)) "Ada, 36")))
+    (loop for i below 100
+          do (give-rows run (list (format nil "n~D" i) i) '("Ada" 36))
+             (follow client))
+    (ok (equal (ids-of-row (row-ids (client-tree client)) "Ada, 36") ada))
+    (ok (same-as-asked-p client))
+    (ok (null (tree-problems (tree run))))))
+
 ;;; ---- a text for the window ----
 
 (deftest a-window-that-takes-files-only
