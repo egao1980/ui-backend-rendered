@@ -97,12 +97,11 @@ it stays while a menu of the same tree is open."
 (define-action (:focus-previous) (backend native hit) (move-focus backend -1))
 
 (define-action (:window-next :window-previous) (backend native hit)
-  (let* ((stage (backend-stage backend))
-         (windows (shown-windows stage)))
-    (when (rest windows)
-      (let ((next (nth (mod (+ (position (stage-window stage) windows)
-                               (if (eq action :window-next) 1 -1))
-                            (length windows))
+  (let* ((stage (backend-stage backend)) (windows (shown-windows stage))
+         ;; NIL for a window that went while its events were on their way
+         (here (position (stage-window stage) windows)))
+    (when (and here (rest windows))
+      (let ((next (nth (mod (+ here (if (eq action :window-next) 1 -1)) (length windows))
                        windows)))
         (if (stage-many-p stage)
             ;; the host says when it has the focus
