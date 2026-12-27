@@ -129,11 +129,14 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
   (apply #'make-instance 'rendered-backend options))
 
 (defun make-stage (backend shared &optional root)
-  "A stage on which nothing is shown and nothing was done yet."
+  "A stage on which nothing is shown and nothing was done yet. One among others, for ROOT, starts
+with the size of the stage of no window: BACKEND's own may be another window's by now."
   (with-slots (width height scale program) backend
-    (let ((stage (make-instance 'stage :shared shared :root root
-                                       :width width :height height :scale scale
-                                       :program (logic:copy-program program))))
+    (let* ((idle (and root (shared-idle shared)))
+           (stage (make-instance 'stage :shared shared :root root
+                                        :width (if idle (stage-width idle) width)
+                                        :height (if idle (stage-height idle) height)
+                                        :scale scale :program (logic:copy-program program))))
       (renew-context backend stage)
       stage)))
 
