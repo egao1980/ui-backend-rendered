@@ -32,6 +32,29 @@
 (defun flow-children (native)
   (remove-if #'float-p (shown-children native)))
 
+(defun constrained-p (native)
+  "True for a container whose children stand where constraints put them."
+  (and native (eq (native-kind native) :stack) (prop native :constraints) t))
+
+(defun height-given-p (native)
+  "True when a constraint gives the height of the container NATIVE a number, at most or exactly."
+  (flet ((own-height-p (form)
+           (and (consp form) (symbolp (first form)) (string= (first form) 'height)
+                (equal (rest form) '(:self)))))
+    (loop for constraint in (prop native :constraints)
+          for (relation left right) = (if (eq (first constraint) :constraint)
+                                          (third constraint)
+                                          constraint)
+          thereis (or (and (member relation '(= <=) :test #'string=)
+                           (own-height-p left) (realp right))
+                      (and (member relation '(= >=) :test #'string=)
+                           (realp left) (own-height-p right))))))
+
+(defun fills-p (native)
+  "True for a container that takes the height left over in a window or a pane."
+  (or (member (native-kind native) '(:scroll :split))
+      (and (constrained-p native) (not (height-given-p native)))))
+
 (defun shown-floats (native)
   "The floats in what NATIVE shows, in tree order; not the menus, which must be opened."
   (loop for child in (shown-children native)
@@ -95,10 +118,14 @@ NIL when the window is as high as its content."
 (defun plan-props (plan native)
   (widget-props (backend-run (plan-backend plan)) native))
 
+(defun own-key (plan native)
+  (ui:ui-handle-key (backend-run (plan-backend plan)) (native-handle native)))
+
 (defun node-key (plan native)
-  "The key of NATIVE's box among its siblings: the node's own when that is a string."
-  (let ((key (ui:ui-handle-key (backend-run (plan-backend plan)) (native-handle native))))
-    (if (and (stringp key) (not (float-p native)))
+  "The key of NATIVE's box among its siblings: the node's own when that is a string, or when
+constraints name it."
+  (let ((key (own-key plan native)))
+    (if (and (or (stringp key) (constrained-p (native-parent native))) (not (float-p native)))
         key
         (list (native-class native) (native-handle native)))))
 
@@ -274,9 +301,29 @@ there as high as the first of ROWS."
       (row-box native plan path)
       (column-box native plan path)))
 
+(defun constrained-box (native plan path fill)
+  "The children of NATIVE where its constraints put them, none above it and none below. One
+that is not in the flow is there with no size: a constraint may name it."
+  (let* ((shown (flow-children native))
+         (children (child-boxes plan shown path)))
+    (layout:box (first (last path))
+                :flexible (when fill :height)
+                :children (append children
+                                  (loop for child in (native-children native)
+                                        unless (member child shown)
+                                          collect (layout:box (own-key plan child)
+                                                              :content '(:natural-width 0
+                                                                         :natural-height 0))))
+                :constraints (append (prop native :constraints)
+                                     (loop for key in (mapcar #'layout:box-key children)
+                                           collect `(>= (layout:top ,key) 0)
+                                           collect `(<= (layout:bottom ,key)
+                                                        (layout:height :self)))))))
+
 (defmethod node-box ((kind (eql :stack)) native plan path fill)
-  (declare (ignore fill))
-  (directed-box native plan path (prop native :direction)))
+  (if (constrained-p native)
+      (constrained-box native plan path fill)
+      (directed-box native plan path (prop native :direction))))
 
 (defmethod node-box ((kind (eql :collection)) native plan path fill)
   (declare (ignore fill))
@@ -329,28 +376,42 @@ there as high as the first of ROWS."
                 ;; a check stands in the column of the controls, beside the labels' own
                 (remove-if (lambda (child) (getf (native-given child) :label-width)) children))))
 
-(defun viewport-box (native plan path children direction &key (insets (even-insets 0)))
+(defun viewport-box (native plan path children direction &key (insets (even-insets 0)) fill
+                                                           (least 0))
   "A box with no key of its own that scrolls CHILDREN of NATIVE. PATH is the path it gets.
-What scrolls only sideways cuts what is too high: that must not be without a layout."
+What scrolls only sideways cuts what is too high: that must not be without a layout. With
+FILL, one of CHILDREN, the content is at least LEAST high, and that one takes what is left."
   (setf (native-viewport-path native) path)
   (layout:box nil
               :scroll direction
-              :children (child-boxes plan children path)
-              :constraints (column-constraints
-                            (loop for child in children collect (node-key plan child))
-                            insets (gap-of plan native)
-                            :natural (natural-keys plan children)
-                            :cut (eq direction :horizontal))))
+              :children (child-boxes plan children path :fill fill)
+              :constraints (append
+                            (column-constraints
+                             (loop for child in children collect (node-key plan child))
+                             insets (gap-of plan native)
+                             :fill fill
+                             :natural (natural-keys plan children)
+                             :cut (eq direction :horizontal))
+                            (when fill `((>= (layout:height :self) ,least))))))
+
+(defun pane-filler (native)
+  "The constrained child that takes what is left over in NATIVE, a pane that scrolls down."
+  (unless (eq (prop native :direction) :horizontal)
+    (find-if (lambda (child) (and (constrained-p child) (fills-p child)))
+             (flow-children native))))
 
 (defun unnamed (index)
   "The name ui-layout gives a box with no key among its siblings."
   (list 'layout:box index))
 
-(defun framed-viewport (native plan path direction content)
-  "A frame, and in it the box that scrolls the children."
+(defun framed-viewport (native plan path direction content &optional fill)
+  "A frame, and in it the box that scrolls the children, FILL the one that fills or NIL. How
+high the viewport is, the layout before tells: see ARRANGE-WINDOW."
   (layout:box (first (last path))
               :children (list (viewport-box native plan (append path (list (unnamed 0)))
-                                            (flow-children native) direction))
+                                            (flow-children native) direction
+                                            :fill fill
+                                            :least (or (fourth (native-viewport native)) 0)))
               :content content
               :constraints (append
                             (column-constraints (list (unnamed 0)) (frame-insets-of plan native)
@@ -366,7 +427,8 @@ What scrolls only sideways cuts what is too high: that must not be without a lay
       (framed-viewport native plan path (or (prop native :direction) :vertical)
                        (cond (fill (filled-height plan least))
                              ((plan-room plan)
-                              (list :max-height (max least (/ (plan-room plan) 2)))))))))
+                              (list :max-height (max least (/ (plan-room plan) 2)))))
+                       (when fill (pane-filler native))))))
 
 (defmethod node-box ((kind (eql :dialog)) native plan path fill)
   (declare (ignore fill))
@@ -386,7 +448,8 @@ What scrolls only sideways cuts what is too high: that must not be without a lay
     (flet ((pane (child index)
              ;; what scrolls by itself fills its pane
              (let ((path (append path (list (unnamed index))))
-                   (scrolls (member (native-kind child) (cons :split +scrolling-kinds+))))
+                   (scrolls (or (fills-p child)
+                                (member (native-kind child) +scrolling-kinds+))))
                (layout:box nil
                            :children (child-boxes plan (list child) path
                                                   :fill (when scrolls child))
@@ -413,9 +476,9 @@ What scrolls only sideways cuts what is too high: that must not be without a lay
 ;;; ---- the window ----
 
 (defun filling-child (children)
-  "What takes the height left over in a window: its first scroll or split, or an only child
-that scrolls by itself."
-  (or (find-if (lambda (child) (member (native-kind child) '(:scroll :split))) children)
+  "What takes the height left over in a window: the first that fills, or an only child that
+scrolls by itself."
+  (or (find-if #'fills-p children)
       (and (null (rest children)) children
            (member (native-kind (first children)) +scrolling-kinds+)
            (first children))))

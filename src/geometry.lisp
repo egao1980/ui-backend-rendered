@@ -81,8 +81,9 @@ at the width it has now. A text that is as large as the one before is no new lay
                  (native-given native) '())))
 
 (defun lay-out (backend window)
-  "Bring the layout tree of WINDOW up to date, solving only when a box or the size differs."
-  (let ((stage (backend-stage backend)))
+  "Bring the layout tree of WINDOW up to date, solving only when a box or the size differs. True
+when it was solved."
+  (let ((stage (backend-stage backend)) (solved nil))
     (forget-places backend)
     (multiple-value-bind (width height) (window-room backend window)
       (let ((box (make-window-box backend window height))
@@ -98,8 +99,14 @@ at the width it has now. A text that is as large as the one before is no new lay
             (update-tree tree)
             ;; the form of the next time, with the widths texts have from now on
             (place-all backend window)
-            (setf (stage-form stage) (list room (box-form backend box)))))))
-    (setf (stage-stale-p stage) nil)))
+            (setf solved t
+                  (stage-form stage) (list room (box-form backend box)))))))
+    (setf (stage-stale-p stage) nil)
+    solved))
+
+(defun pane-filled-p (native)
+  "True for a pane with a child as high as its viewport: only a layout tells how high that is."
+  (and (eq (native-kind native) :scroll) (native-viewport native) (pane-filler native) t))
 
 ;;; ---- scrolling ----
 
@@ -379,7 +386,12 @@ what is in the viewport but solves nothing."
   (let* ((stage (backend-stage backend)) (window (shown-window stage)))
     (setf (stage-window stage) window)
     (when window
-      (when (stage-stale-p stage) (lay-out backend window))
+      (when (and (stage-stale-p stage)
+                 (lay-out backend window)
+                 (loop for native being the hash-values of (stage-natives stage)
+                       thereis (pane-filled-p native)))
+        ;; solves only when the height of such a pane is another one
+        (lay-out backend window))
       (when (scroll-tree backend) (update-tree (stage-tree stage)))
       (place-all backend window)
       (when (hold-offsets backend)
