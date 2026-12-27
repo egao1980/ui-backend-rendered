@@ -227,7 +227,7 @@
 
 (deftest-parametrize names-and-roles-are-ui-protocols
     ((name closed)
-     (:counter '()) (:form '()) (:todo '()) (:windows '((:text "tray"))) (:clock '())
+     (:counter '()) (:form '()) (:todo '()) (:windows '((:button "Gallery") (:menu "Tray"))) (:clock '())
      ;; what a closed details, a closed context menu and a closed list have
      (:browser '((:text "Hidden text"))) (:vocabulary '((:menu "Info")))
      (:selection '((:option "Apple") (:option "Apricot") (:option "Banana") (:option "Cherry"))))
