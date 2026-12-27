@@ -15,7 +15,7 @@
            (list start (entry :end))))))))
 
 (defun access-goldens-path ()
-  (asdf:system-relative-pathname "ui-backend-impeller" "tests/core/access-goldens.sexp"))
+  (asdf:system-relative-pathname "ui-backend-rendered" "tests/access-goldens.sexp"))
 
 (defun read-access-goldens ()
   (with-open-file (in (access-goldens-path) :external-format :utf-8)

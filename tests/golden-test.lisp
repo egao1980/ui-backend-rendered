@@ -329,7 +329,7 @@
 ;;; other list in the layer of what is off.
 
 (defun goldens-path ()
-  (asdf:system-relative-pathname "ui-backend-impeller" "tests/core/goldens.sexp"))
+  (asdf:system-relative-pathname "ui-backend-rendered" "tests/goldens.sexp"))
 
 (defun read-goldens ()
   (with-open-file (in (goldens-path) :external-format :utf-8)

@@ -29,8 +29,8 @@
 
 (deftest-parametrize no-native-system-below
     ((system)
-     ("ui-backend-impeller/core")
-     ("ui-backend-impeller/core/tests"))
+     ("ui-backend-rendered")
+     ("ui-backend-rendered/tests"))
   (let ((below (closure system)))
     (dolist (prefix '("cl-stack-impeller" "cl-stack-sdl3" "canvas-backend-impeller"
                       "ui-backend-iup" "cl-stack-iup"))
@@ -41,9 +41,9 @@
   ;; canvas-protocol 0.14.0 itself reaches cffi (mime-protocol, secrets-protocol): that
   ;; is allowed. The core adds no second way.
   (ok (notany (lambda (name) (eql (search "cffi" name) 0))
-              (set-difference (closure "ui-backend-impeller/core")
+              (set-difference (closure "ui-backend-rendered")
                               (closure "canvas-protocol") :test #'string=)))
-  (dolist (name (dependencies "ui-backend-impeller/core"))
+  (dolist (name (dependencies "ui-backend-rendered"))
     (ok (member name '("ui-protocol" "canvas-protocol" "cl-stack-unicode" "ui-layout" "logic-protocol"
                        "logic-backend-datalog" "optimize-protocol"
                        "optimize-backend-cassowary" "bordeaux-threads")
@@ -58,7 +58,7 @@
 channel.")
 
 (defun core-sources ()
-  (loop for file in (asdf:component-children (asdf:find-system "ui-backend-impeller/core"))
+  (loop for file in (asdf:component-children (asdf:find-system "ui-backend-rendered"))
         collect (cons (asdf:component-name file) (asdf:component-pathname file))))
 
 (defun forms-in (pathname)
