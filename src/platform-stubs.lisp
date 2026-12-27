@@ -21,10 +21,3 @@ the value is NIL: an event of a window that has just gone is no error."
 (defmacro with-rendered-window ((run key-path) &body body)
   "BODY by CALL-WITH-RENDERED-WINDOW."
   `(call-with-rendered-window ,run ,key-path (lambda () ,@body)))
-
-(defun rendered-trays (run)
-  "What a host shows as trays: a plist (:KEY-PATH :TOOLTIP :ICON :ENABLED :CLICKABLE :ENTRIES) for
-each visible tray, an entry being (:KEY-PATH :KIND :LABEL :ENABLED :CHECKED :ENTRIES) with the kind
-:BUTTON :CHECKBOX :SUBMENU or :SEPARATOR. Fresh data with every key each time."
-  (declare (ignore run))
-  (not-implemented 'rendered-trays))

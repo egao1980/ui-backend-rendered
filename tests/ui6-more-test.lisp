@@ -126,3 +126,34 @@
     (let ((told (core:rendered-draw-list run nil t)))
       (ok (canvas:validate-draw-list told))
       (ok (null (member (first list) told :test #'equal)) "a capture does not have it"))))
+
+;;; ---- trays ----
+
+(defun tray-in (container &rest options)
+  "A run whose tray with one item stands in what CONTAINER makes of it."
+  (start (program (lambda (model)
+                    (declare (ignore model))
+                    (funcall container
+                             (apply #'ui:tray
+                                    :key "tray"
+                                    :menu (ui:menu "M" (list (ui:menu-item "Quit" :key "q"
+                                                                                  :shortcut "Ctrl+q"
+                                                                                  :on-click :quit))
+                                                   :key "m")
+                                    options))))))
+
+(deftest a-tray-that-is-secret
+  (let* ((run (tray-in #'list :tooltip "Balance 7" :a11y '(:secret t)))
+         (tray (first (core:rendered-trays run))) (marks "••••••••"))
+    (ok (equal (getf tray :tooltip) marks))
+    (ok (equal (getf (first (getf tray :entries)) :label) marks))
+    (ok (equal (input run :tray :key-path '("tray" "m" "q")) '((("tray" "m" "q") :click))))))
+
+(deftest a-shortcut-in-a-tray
+  (flet ((beside (tray) (list (ui:window (list (ui:text "t")) :key "main") tray)))
+    (ok (equal (press (tray-in #'beside) "Ctrl+q") '((("tray" "m" "q") :click))))
+    (ok (null (press (tray-in #'beside :enabled nil) "Ctrl+q")))
+    (ok (equal (getf (core:rendered-explain (tray-in #'beside)
+                                            '(:tray :key-path ("tray" "m" "q")))
+                     :intent)
+               '(20 :click ("tray" "m" "q"))))))

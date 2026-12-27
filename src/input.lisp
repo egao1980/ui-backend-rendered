@@ -27,6 +27,7 @@
     (:scale (:scale positive))
     (:appearance (:appearance (member :light :dark)))
     (:theme (:theme canvas:theme))
+    (:tray (:key-path list))
     (:close))
   "(NAME (KEY TYPE)… &optional (KEY TYPE)…).")
 
@@ -300,6 +301,15 @@ than before."
       (end-composition backend)
       (send backend window :close))))
 
+(defun tray-facts (backend key-path)
+  "What the rules are told of a choice in a tray, and the native chosen, two values. The system may
+be slower than the program: nothing need be there."
+  (let ((native (native-at (backend-run backend) key-path)))
+    (values (when native (list (list :chosen (native-handle native)))) native)))
+
+(defmethod handle-event ((name (eql :tray)) backend &key key-path)
+  (perform backend (judge backend (tray-facts backend key-path)) nil))
+
 ;;; ---- the entrance ----
 
 (defun take-input (backend name function)
@@ -330,7 +340,8 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
 
 (defun event-facts (backend event)
   "What the rules would be told of EVENT, and the native it is about, two values."
-  (destructuring-bind (name &key x y button modifiers chord (clicks 1) &allow-other-keys) event
+  (destructuring-bind (name &key x y button modifiers chord (clicks 1) key-path &allow-other-keys)
+      event
     (flet ((at (gesture)
              (let ((hit (find-hit backend x y modifiers)))
                (values (pointer-facts backend gesture hit) (and hit (hit-native hit))))))
@@ -342,7 +353,8 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
                              (t (at (case clicks (1 :press) (2 :double) (t :triple))))))
         (:pointer-up (when (eq button :left) (at :click)))
         (:pointer-move (at :move))
-        (:wheel (at :wheel))))))
+        (:wheel (at :wheel))
+        (:tray (tray-facts backend key-path))))))
 
 (defun rendered-explain (run event)
   "What EVENT would do and why, and nothing is done: a plist of :INTENT (RANK ACTION

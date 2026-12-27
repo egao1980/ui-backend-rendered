@@ -22,15 +22,16 @@
 ;;;   (:key CHORD), with (:plain 1) when the key alone would type
 ;;;   (:pointer GESTURE PART H) H is the deepest node under the pointer, PART one of
 ;;;     its WIDGET-PARTS or :SELF; GESTURE is :press :click :double :triple :context
-;;;     :middle :drag :drop :move or :wheel
+;;;     :middle :drag :drop :move :wheel or :drop-text
 ;;;   (:pointed-off H) the row or option under the pointer is disabled or not mounted
 ;;;   (:row H R) R is the option or tree item under the pointer, for a key that of the cursor
 ;;;   (:row-has R WHAT) R is enabled and has WHAT itself: :CONTEXT-MENU :DRAG or :ON-DROP.
 ;;;     Rows are no nodes here: a long list would make each event dear
+;;;   (:chosen H) the system says so of a tray or of something in its menu
+;;;   (:files-dropped 1) on the window, from the desktop
 ;;; Answers: (:top H) (:modal 1) (:focus-order N H) (:hidden H) (:off H)
 ;;;   (:refused ACTION H) H does not take ACTION now, and (:row-off H) because of its row
 ;;;   (:let-go H) H cannot take the drag that holds the pointer any more
-;;;   (:intent RANK ACTION H), the lowest rank is performed; (:cursor-shape SHAPE)
 
 ;;; Text input:
 ;;;   (:composing H) an input method composes in the field H: every key is the input method's
@@ -244,6 +245,9 @@
 (defparameter +ways-out+ '("Tab" "Shift+Tab" "F6" "Shift+F6")
   "The keys a drawing that hears keys does not get: a person can always leave it.")
 
+(defparameter +tray-kinds+ '(:tray :menu-item)
+  "What sends a click when it is chosen in a tray.")
+
 (defparameter +scroll-keys+
   '(("PageDown" :scroll-page-down) ("PageUp" :scroll-page-up)
     ("Home" :scroll-first) ("End" :scroll-last)
@@ -325,6 +329,8 @@
     (logic:rule (:drop-place ?h ?h) :- (:drop-target ?h))
     (logic:rule (:drop-place ?h ?s)
                 :- (:child ?p ?h) (not (:drop-target ?h)) (:drop-place ?p ?s))
+    (logic:rule (:in-tray ?h) :- (:node ?h :tray))
+    (logic:rule (:in-tray ?h) :- (:in-tray ?p) (:child ?p ?h))
     (logic:rule (:in-window ?w ?h) :- (:node ?w :window) (:child ?w ?h))
     (logic:rule (:in-window ?w ?h) :- (:in-window ?w ?p) (:child ?p ?h))
     (logic:rule (:elsewhere ?h) :- (:in-window ?w ?h) (not (:current ?w)))
@@ -401,6 +407,10 @@
     (logic:rule (:intent 22 :context-menu ?n)
                 :- (:pointer :context ?p ?h) (:live ?h) (:context ?h ?n))
     (logic:rule (:intent 22 :context-menu ?n) :- (:key "Shift+F10") (:focus ?h) (:context ?h ?n))
+    ;; the menu of a tray is the system's: no surface of a window is over it
+    (logic:rule (:intent 20 :click ?h)
+                :- (:chosen ?h) (:in-tray ?h) (:node ?h ?k) (:tray-kind ?k)
+                (not (:hidden ?h)) (not (:off ?h)))
     (logic:rule (:intent 25 ?a ?s)
                 :- (:key ?c) (:top ?s) (:node ?s ?k) (:surface-binding ?k ?c ?a))
     (logic:rule (:intent 26 :close ?f)
@@ -458,5 +468,6 @@
    (loop for gesture in +drawing-gestures+
          collect `(logic:rule (:drawing-gesture ,gesture)))
    (loop for chord in +ways-out+ collect `(logic:rule (:way-out ,chord)))
+   (loop for kind in +tray-kinds+ collect `(logic:rule (:tray-kind ,kind)))
    (copy-tree +derivations+)
    (copy-tree +intents+)))

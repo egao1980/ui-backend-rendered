@@ -81,7 +81,7 @@
     (:file-chooser :drawn (:self :dialog) (:title :heading :h2) (:control :field)
                    (:text :field) (:choose :button :primary) (:cancel :button))
     (:drawing-view :drawn (:self nil))
-    (:tray :refused)))
+    (:tray :drawn (:self nil))))
 
 (defun rendered-widgets ()
   "A fresh copy of the table: a row (KIND SUPPORT (PART COMPONENT [VARIANT])...) per class."

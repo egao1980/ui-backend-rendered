@@ -8,6 +8,7 @@
    (roots :initform '() :accessor stage-roots)
    (subscriptions :initform '() :accessor stage-subscriptions)
    (counts :initform (list :pictures 0 :layouts 0 :programs 0 :accessibility 0) :accessor stage-counts)
+   (trays :initform '() :accessor stage-trays :documentation "What the host was told of.")
    ;; geometry
    (window :initform nil :accessor stage-window :documentation "The native of the one shown.")
    (tree :initform nil :accessor stage-tree :documentation "The layout tree.")
@@ -240,7 +241,8 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
     (and row (not (eq (second row) :refused)))))
 
 (defmethod ui:backend-capabilities ((backend rendered-backend))
-  (list :multiple-windows t :tooltip t :context-menu t :popover t :drag-and-drop t))
+  (list :multiple-windows t :tooltip t :context-menu t :popover t :drag-and-drop t
+        :tray (and (member :tray (host-capabilities (rendered-backend-host backend))) t)))
 
 (defmethod ui:backend-requires-main-thread-p ((backend rendered-backend))
   nil)
@@ -373,6 +375,7 @@ TYPE-ERROR; a bad rule is logic-protocol's error with its restart."
   (note-secrecy backend)
   (adopt-commit backend)
   (settle backend)
+  (report-trays backend)
   ;; also when nothing moved: another choose may ask now
   (queue-facts backend))
 
