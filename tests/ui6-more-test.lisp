@@ -385,6 +385,20 @@
 
 ;;; ---- a merged name ----
 
+;;; ---- the size of the only window ----
+
+(deftest a-size-given-back-to-the-program
+  (let* ((backend (make-backend))
+         (run (start-on backend (program (lambda (model)
+                                           (ui:window (list (ui:text "t" :key "t")) :key "main"
+                                                                                    :width (getf model :width 500)))
+                                         :update #'set-update))))
+    (input run :resize :width 520 :height 310)
+    (reinitialize-instance backend :width nil)
+    (change run :set :width 480)
+    (ok (equal (core:rendered-rectangle run '("main")) '(0 0 480 310)))
+    (ok (null (core:rendered-backend-width backend)))))
+
 (deftest a-merged-name-is-of-what-shows
   (let ((run (start (window-of (ui:stack (list (ui:text "Two") (ui:text "unseen" :visible nil)
                                                (ui:details "More" (list (ui:text "folded")))

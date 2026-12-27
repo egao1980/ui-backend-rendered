@@ -91,6 +91,14 @@ window says or needs.")
   ;; checks the theme, scheme, scale, measurer and images
   (new-stages backend))
 
+(defmethod reinitialize-instance :after ((backend rendered-backend)
+                                         &key (width nil width-p) (height nil height-p))
+  "A size given again is the size of the window that is meant, too."
+  (let ((stage (backend-stage backend)))
+    (when width-p (setf (stage-width stage) width))
+    (when height-p (setf (stage-height stage) height))
+    (when (or width-p height-p) (setf (stage-stale-p stage) t))))
+
 (defun check-actions (rules)
   "Signal a TYPE-ERROR for an action or an edit RULES name that there is not, before a key would."
   (dolist (rule rules)
