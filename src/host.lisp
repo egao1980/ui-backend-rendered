@@ -17,7 +17,7 @@ optional abilities; a real one specialises what it has."))
 
 (defgeneric host-capabilities (host)
   (:documentation "What HOST does itself, a list of :REDRAW :CURSOR :CLIPBOARD :INPUT-METHOD
-and :APPEARANCE.")
+:APPEARANCE, :WINDOWS (it shows every window of the program at a time) and :TRAY.")
   (:method ((host rendered-host)) nil))
 
 (defgeneric host-request-redraw (host x y width height)
@@ -76,6 +76,17 @@ no field takes text. MULTILINE is true for a field of several lines.")
   (:documentation "What RENDERED-ACCESSIBILITY-TREE or RENDERED-ACCESSIBILITY-UPDATE answered last
 may not be so any more. It is called once until one of them is called again, and never before the
 first call.")
+  (:method ((host rendered-host)) nil))
+
+(defgeneric host-activate-window (host key-path)
+  (:documentation "The person asked with F6 for the window at KEY-PATH: bring it to the front. Only a
+host with :WINDOWS in HOST-CAPABILITIES is asked. The core goes on when the host answers with
+:WINDOW-FOCUS, and does nothing when it does not.")
+  (:method ((host rendered-host) key-path) (declare (ignore key-path)) nil))
+
+(defgeneric host-trays-changed (host)
+  (:documentation "What RENDERED-TRAYS answers is another than before. It is called after a commit,
+once, and never when the data are EQUAL to those before.")
   (:method ((host rendered-host)) nil))
 
 ;;; ---- a host that writes down what it is told ----

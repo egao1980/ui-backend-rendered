@@ -38,4 +38,4 @@ the core (accessibility as data)\" in cl-stack's docs/capabilities/ui.md.")
    #:draw-context-measurer #:draw-context-scale #:draw-context-images
    #:draw-widget #:widget-size #:widget-parts #:widget-theme #:widget-kind
    ;; data
-   #:rendered-widgets #:rendered-rules #:rendered-accessibility-words))
+   #:rendered-widgets #:rendered-rules #:rendered-accessibility-words #:rendered-windows #:call-with-rendered-window #:with-rendered-window #:host-activate-window #:rendered-trays #:host-trays-changed))
