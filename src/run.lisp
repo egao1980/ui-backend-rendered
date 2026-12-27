@@ -29,14 +29,16 @@
 at a time: for the key path WINDOW of another one the answer is NIL. With CAPTURE it is the
 picture for a reader that is not the person at the window: it has what an agent is told of a
 secret node and of all below it, the same marks for any other text, no caret and no
-selection, and is laid out with these. Asking changes nothing."
+selection, and is laid out with these. Asking changes nothing in what shows. Without CAPTURE the
+picture counts as seen: an alert takes no answer from before that."
   (ui:check-ui-thread run 'rendered-draw-list)
   (let ((backend (run-backend run)))
     (when (or (null window)
               (eq (native-at run window) (stage-window (backend-stage backend))))
       (if capture
           (call-as-captured backend (lambda () (window-picture backend)))
-          (window-picture backend)))))
+          (prog1 (window-picture backend)
+            (note-drawn backend))))))
 
 (defun rendered-damage (run)
   "The rectangles that changed since the last call, which are then forgotten. They may be

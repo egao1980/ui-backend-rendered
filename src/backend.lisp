@@ -271,6 +271,27 @@ the one that is meant now."
   (when (member (native-kind native) +text-kinds+)
     (pushnew native (stage-touched (backend-stage backend)))))
 
+(defun ask-anew (backend native)
+  "The alert NATIVE asks something else, or the same again after an answer: it begins at its first
+button, and has to be drawn before a person can answer it."
+  (setf (view native :button) nil
+        (native-unread native) :new)
+  (forget-press (stage-of backend native) native)
+  ;; also when it looks the same: the host is to draw it
+  (touch native))
+
+(defun ask-answered (backend)
+  "At a commit the program has handled every answer: an alert that is still there asks again."
+  (loop for native being the hash-values of (stage-natives (backend-stage backend))
+        when (eq (native-unread native) :answered)
+          do (ask-anew backend native)
+             (mark-stale backend native)))
+
+(defun note-answer (native event)
+  "The run took EVENT of NATIVE. The answer to an alert is the only one until it is handled."
+  (when (and (eq (native-kind native) :alert) (member event '(:button :dismiss :close)))
+    (setf (native-unread native) :answered)))
+
 (defun shown-props (class props)
   "PROPS with the initial value in place of a value the view owns, as a user first sees it."
   (let ((props (copy-alist props)))
@@ -295,6 +316,8 @@ the one that is meant now."
                               :props (shown-props class props))))
     (check-drawing class (native-props native))
     (touch-field backend native)
+    (when (eq (native-kind native) :alert)
+      (setf (native-unread native) :new))
     (setf (gethash handle (stage-natives (backend-stage backend))) native)))
 
 (defmethod ui:backend-set ((backend rendered-backend) handle prop value node)
@@ -311,6 +334,8 @@ the one that is meant now."
     (when (and (eq prop :directory) (view native :chosen))
       (setf (view native :path) nil (view native :chosen) nil)
       (start-anew native))
+    (when (and (eq (native-kind native) :alert) (member prop '(:text :title :kind :buttons)))
+      (ask-anew backend native))
     (when (eq prop :a11y)
       (setf (stage-secrecy-stale-p stage) t))
     (mark-stale backend native)))
@@ -354,6 +379,7 @@ the one that is meant now."
 
 (defmethod ui:backend-commit ((backend rendered-backend))
   (follow-windows backend)
+  (ask-answered backend)
   ;; first who is secret: a secret has no records
   (note-secrecy backend)
   (adopt-commit backend)
@@ -414,7 +440,9 @@ the one that is meant now."
             (adopt backend native :agent (and option-p (list (first payload))))))
         (when (and (eq action :click) (eq (native-kind native) :menu-item))
           (close-menus backend))
-        (multiple-value-prog1 (call-next-method)
+        (multiple-value-prog1 (let ((message (call-next-method)))
+                                (when message (note-answer native action))
+                                message)
           (when written (expect-answer stage native given))
           (settle backend))))))
 

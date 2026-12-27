@@ -70,19 +70,31 @@
 
 ;;; ---- intents ----
 
+(defun no-answer-p (backend native action)
+  "True when ACTION on NATIVE is about a question the person has not seen, or has answered, or when
+the key is only still held down. A run nobody has drawn yet has no person at it."
+  (and native
+       (eq (native-kind native) :alert)
+       (member action '(:dismiss :close :cancel :button-next :button-previous))
+       (or (eq (native-unread native) :answered)
+           (and (native-unread native) (stage-drawn-p (backend-stage backend)))
+           (and (eq *key-action* :repeat) (not (member action '(:button-next :button-previous)))))))
+
 (defun perform (backend intent hit)
   "Do what the rules answered. True when there was something to do."
   (when intent
     (destructuring-bind (rank action handle) intent
       (declare (ignore rank))
-      (act action backend (find-native backend handle) hit)
-      t)))
+      (let ((native (find-native backend handle)))
+        (unless (no-answer-p backend native action)
+          (act action backend native hit)
+          t)))))
 
 (defun gesture (backend name hit)
   "Judge the gesture NAME on HIT and perform it -> the intent, or NIL."
   (let ((intent (judge backend (pointer-facts backend name hit))))
-    (perform backend intent hit)
-    intent))
+    (when (perform backend intent hit)
+      intent)))
 
 ;;; ---- rest: the tooltip ----
 

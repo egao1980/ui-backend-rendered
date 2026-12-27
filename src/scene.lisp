@@ -317,3 +317,19 @@ same; a shade and a tooltip are a shape or two."
                        (within-p (entry-ink entry) (entry-clip entry)))
                    operations
                    (clipped (entry-clip entry) 0 operations))))
+
+(defun forget-press (stage native)
+  "A press on NATIVE is no click any more."
+  (let ((pressed (stage-pressed stage)))
+    (when (and pressed (eq native (hit-native pressed)))
+      (setf (stage-clicking-p stage) nil))))
+
+(defun note-drawn (backend)
+  "A host has the picture of the window that is meant: a person can read what it asks."
+  (let ((stage (backend-stage backend)))
+    (setf (stage-drawn-p stage) t)
+    (dolist (entry (stage-entries stage))
+      (let ((native (entry-native entry)))
+        (when (and native (eq (native-unread native) :new))
+          (forget-press stage native)
+          (setf (native-unread native) nil))))))

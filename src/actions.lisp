@@ -39,6 +39,7 @@ for a gesture and NIL for a key."))
   (let* ((run (backend-run backend)) (path (key-path run native)) (text (prop native :text)))
     (take-value backend native event payload)
     (cond ((apply #'ui:ui-dispatch run (native-handle native) event payload)
+           (note-answer native event)
            ;; what a commit or a timer causes is no answer to an input
            (when (boundp '*taken*) (push (list* path event payload) *taken*))
            t)

@@ -63,6 +63,8 @@ A backend for another window system needs three things. All of it is exported an
 3. When `rendered-damage` has rectangles, draw `rendered-draw-list` again.
 4. Sleep no longer than `rendered-next-timer` says.
 
+**Take the draw list only to show it.** The core counts a question as read once a host has asked for the picture with it (0.1.1). An alert that is new, that asks something else or that was answered begins at its first button, and an answer from before that picture does nothing: Enter pressed twice, a click that began on the last question, a key still held down. For a picture that no person sees, take a capture. A run whose picture nobody ever asked for has no such rule, so a test without drawing needs no change. Give the core what is queued before you draw, or a key pressed while the program was busy comes after the picture and counts as an answer to it.
+
 `stack-ui:backend-wait` and `stack-ui:backend-capture` are the backend's own. For a capture take `(rendered-draw-list run nil t)`: it hides what an agent may not read.
 
 `recording-host` writes down what it is told. It is for tests of a host's loop. `tests/second-host-test.lisp` is a small host that is no window: it draws programs of ui-protocol's gallery on canvas-protocol's recording renderer, and as SVG with [canvas-backend-svg](https://github.com/egao1980/canvas-backend-svg):
