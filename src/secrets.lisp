@@ -82,18 +82,27 @@ chosen or typed (a field has its marks anyway), and what picks a picture.")
                          (and (eq kind :combobox) (eq name :text))))
           collect (cons name (marked-value name value))))
 
+(defun frame-props (native props)
+  "PROPS, those of the frame that stands for the secret picture NATIVE, with the size it has in the
+window: what is around it stays where it is."
+  (if (native-rectangle native)
+      (destructuring-bind (width height) (cddr (native-rectangle native))
+        (list* (cons :alt +marks+) (cons :width width) (cons :height height)
+               (remove-if (lambda (prop) (member (car prop) '(:width :height))) props)))
+      (acons :alt +marks+ props)))
+
 ;;; ---- the copy ----
 
 (defun told-native (run native)
   "A copy of NATIVE for a capture, with no parent and no children yet."
   (let* ((secret (native-secrecy native)) (kind (native-kind native))
+         (props (if secret (told-props run native) (native-props native)))
          (framed-p (and secret (member kind '(:chart :drawing-view)))))
     (make-native :handle (native-handle native)
                  :class (native-class native)
                  ;; an empty frame of its size stands for a chart and for a drawing
                  :kind (if framed-p :image kind)
-                 :props (append (when framed-p (list (cons :alt +marks+)))
-                                (if secret (told-props run native) (native-props native)))
+                 :props (if framed-p (frame-props native props) props)
                  :secrecy secret
                  :tick (native-tick native)
                  ;; where the user is in a list or a text is about what is in it
