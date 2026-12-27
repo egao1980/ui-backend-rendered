@@ -40,27 +40,10 @@
     (notes host)
     run))
 
-;;; A drawing view with the props ui-protocol is to give it, by its public generics only.
-
-(defclass sketch (ui:drawing-view)
-  ((props :initform '() :accessor sketch-props)
-   (handlers :initform '() :accessor sketch-handlers)))
-
-(defmethod ui:node-props ((node sketch))
-  (append (loop for (name value) on (sketch-props node) by #'cddr collect (cons name value))
-          (call-next-method)))
-
-(defmethod ui:node-handler ((node sketch) event)
-  (or (getf (sketch-handlers node) event) (call-next-method)))
-
 (defun sketch (key props &rest handlers)
-  "A drawing view with PROPS; HANDLERS, a plist of an event and its message. :ENABLED is the
-node's own."
-  (let ((node (change-class (ui:drawing-view :key key :enabled (getf props :enabled t)) 'sketch)))
-    (setf (sketch-props node) (loop for (name value) on props by #'cddr
-                                    unless (eq name :enabled) collect name and collect value)
-          (sketch-handlers node) handlers)
-    node))
+  "A drawing view with PROPS, its arguments; HANDLERS, a plist of an event and its message."
+  (apply #'ui:drawing-view :key key :on-pointer (getf handlers :pointer)
+                           :on-key (getf handlers :key) props))
 
 (defun square (&optional (x 5) (y 5) (size 10))
   "A draw list of one square."

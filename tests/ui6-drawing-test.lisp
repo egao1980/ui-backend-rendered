@@ -56,6 +56,21 @@
     (ui:ui-run-step run)
     (ok (null (core:rendered-damage run)) "an equal list is no change")))
 
+(deftest a-drawing-without-its-props
+  ;; ui-protocol gives a prop only when it is not at its default
+  (let ((run (start (program (lambda (model)
+                               (ui:window (list (if (getf model :bare)
+                                                    (ui:drawing-view :key "d")
+                                                    (ui:drawing-view :key "d" :draw-list (square)
+                                                                     :width 40 :height 30)))
+                                          :key "main" :title "T"))
+                             :update #'set-update))))
+    (ok (member (first (square)) (picture run) :test #'equal))
+    (ui:ui-send '(:set :bare t) run)
+    (ui:ui-run-step run)
+    (ok (equal (core:rendered-rectangle run +drawing+) '(20 20 360 0)))
+    (ok (not (member (first (square)) (picture run) :test #'equal)) "nothing of it stays")))
+
 (deftest a-drawing-that-is-none
   (dolist (list (list '((:nonsense)) (list (canvas:draw-save)) 3))
     (let ((condition (handler-case (progn (start-sketch (list :draw-list list :width 9 :height 9)) nil)
