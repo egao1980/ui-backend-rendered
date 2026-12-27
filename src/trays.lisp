@@ -14,7 +14,7 @@
                   (t (if (member (prop native :kind) '(:check :radio)) :checkbox :button)))
           :label (unless (eq kind :menu-separator) (shown-prop native :label))
           :enabled (and (not (eq kind :menu-separator)) (native-enabled-p native))
-          :checked (and (prop native :checked) t)
+          :checked (and (prop native :checked) (null (native-secrecy native)))
           :entries (tray-entries run native))))
 
 (defun tray-entries (run native)
