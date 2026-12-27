@@ -190,13 +190,20 @@ CONTEXT. NIL for no component. Read-only."
   "The width a line of STRING takes: rounded up to the grid."
   (snap-up context (text-extent context look string)))
 
+(defun caret-offsets (context look string indices)
+  "How far from the start of the line STRING the gap before each of INDICES is, on the grid."
+  (if (canvas:measurer-supports-p (draw-context-measurer context) :cluster-boxes)
+      (canvas:with-text-layout (layout (draw-context-measurer context) string
+                                       (text-style context look))
+        (loop for index in indices
+              collect (snap context (first (canvas:text-index-box layout index)))))
+      (loop for index in indices
+            collect (snap context
+                          (text-extent context look
+                                       ;; the whole line is the same object, measured already
+                                       (if (= index (length string))
+                                           string
+                                           (subseq string 0 index)))))))
+
 (defun caret-offset (context look string index)
-  "How far from the start of the line STRING the gap before INDEX is, on the grid."
-  (snap context
-        (if (canvas:measurer-supports-p (draw-context-measurer context) :cluster-boxes)
-            (canvas:with-text-layout (layout (draw-context-measurer context) string
-                                             (text-style context look))
-              (first (canvas:text-index-box layout index)))
-            (text-extent context look
-                         ;; the whole line is the same object, measured already
-                         (if (= index (length string)) string (subseq string 0 index))))))
+  (first (caret-offsets context look string (list index))))

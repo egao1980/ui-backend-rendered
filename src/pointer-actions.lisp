@@ -97,6 +97,9 @@ both ways has two bars, the last in front."
   "A page: the viewport less a line, so that a line stays in view."
   (max 0 (- (fourth (native-viewport native)) (scroll-line backend))))
 
+(defun scroll-page-across (backend native)
+  (max 0 (- (third (native-viewport native)) (scroll-line backend))))
+
 (define-action (:scroll-line-down :scroll-line-up :scroll-page-down :scroll-page-up
                 :scroll-first :scroll-last)
     (backend native hit)
@@ -122,9 +125,7 @@ both ways has two bars, the last in front."
 (define-action (:page-track) (backend native hit)
   (multiple-value-bind (track thumb) (bar-at backend native hit)
     (let* ((across (bar-across-p track))
-           (page (if across
-                     (max 0 (- (third (native-viewport native)) (scroll-line backend)))
-                     (scroll-page backend native)))
+           (page (if across (scroll-page-across backend native) (scroll-page backend native)))
            (step (if (if across (< (hit-x hit) (first thumb)) (< (hit-y hit) (second thumb)))
                      (- page)
                      page)))

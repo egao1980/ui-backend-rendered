@@ -24,7 +24,18 @@
   "True for a character before the Hebrew block: none of those goes from right to left."
   (< (char-code character) #x590))
 
+(defun utf-8-length (character)
+  "The bytes of CHARACTER in UTF-8."
+  (let ((code (char-code character)))
+    (cond ((< code #x80) 1) ((< code #x800) 2) ((< code #x10000) 3) (t 4))))
+
 ;;; Numbers and days as typed text: what the arrows of a number and a date field step.
+
+(defun double-p (number)
+  "True when a double holds the real NUMBER, if not all its digits: it is no infinity, no NaN, and
+not beyond the largest one."
+  (and (= number number)
+       (<= most-negative-double-float number most-positive-double-float)))
 
 (defun parse-decimal (text)
   "The number TEXT writes, such as -12.50, as a rational, or NIL."

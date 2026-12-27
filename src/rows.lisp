@@ -200,42 +200,48 @@ corners, those at the top only with TOP."
                 collect (string-right-trim '(#\Return) (subseq text start end))
                 while end))))
 
+(defun code-room (context look viewport width offset left)
+  "Where the lines of a code block WIDTH wide stand in its VIEWPORT, scrolled by OFFSET down and LEFT
+to the right: their left edge, the top of the first and how wide each is, three values."
+  (let ((padding (look-padding context look)))
+    (destructuring-bind (x y room height) viewport
+      (declare (ignore height))
+      (values (- (+ x (fourth padding)) left) (- (+ y (first padding)) offset)
+              (max 0 (- (max room width) (inset-width padding)))))))
+
 (define-widget (:code-block) (kind props states context)
   (:size (width)
-    (let* ((look (part-look context kind props states :self))
-           (lines (code-lines context props))
-           (insets (frame-insets context look)))
-      (values (+ (widest context look lines) (inset-width insets))
-              (+ (* (length lines) (row-height kind context)) (inset-height insets)))))
+         (let* ((look (part-look context kind props states :self))
+                (lines (code-lines context props))
+                (insets (frame-insets context look)))
+           (values (+ (widest context look lines) (inset-width insets))
+                   (+ (* (length lines) (row-height kind context)) (inset-height insets)))))
   (:viewport (rectangle)
-    (multiple-value-bind (width height) (widget-size kind props states context)
-      (let ((line (metric context :line-width)))
-        (values (inset rectangle (even-insets line)) (- width line line) (- height line line)))))
+             (multiple-value-bind (width height) (widget-size kind props states context)
+               (let ((line (metric context :line-width)))
+                 (values (inset rectangle (even-insets line)) (- width line line) (- height line line)))))
   (:items (rectangle)
-    (multiple-value-bind (viewport width extent) (viewport kind props states rectangle context)
-      (let* ((look (part-look context kind props states :self))
-             (padding (look-padding context look))
-             (lines (code-lines context props))
-             (row (row-height kind context))
-             (offset (row-offset states (fourth viewport) extent))
-             (left (clamp (or (first (getf states :scroll)) 0)
-                          0 (offset-limit (third viewport) width))))
-        (destructuring-bind (x y room height) viewport
-          (append
-           (list (frame-item context kind props states rectangle)
-                 (make-item nil nil viewport
-                            :look look :clip (inner-clip context look viewport)
-                            :content (let ((first (max 0 (floor (- offset (first padding)) row))))
-                                       (loop for index from first
-                                             for line in (nthcdr first lines)
-                                             for top = (- (+ y (first padding) (* index row)) offset)
-                                             while (< top (+ y height))
-                                             collect `(:text ,(list (- (+ x (fourth padding)) left) top
-                                                                    (max 0 (- (max room width) (inset-width padding)))
-                                                                    row)
-                                                             ,line ,look)))))
-           (bar-items context viewport extent offset)
-           (bar-items context viewport width left :direction :horizontal)))))))
+          (multiple-value-bind (viewport width extent) (viewport kind props states rectangle context)
+            (let* ((look (part-look context kind props states :self))
+                   (lines (code-lines context props))
+                   (row (row-height kind context))
+                   (offset (row-offset states (fourth viewport) extent))
+                   (left (clamp (or (first (getf states :scroll)) 0)
+                                0 (offset-limit (third viewport) width)))
+                   (bottom (+ (second viewport) (fourth viewport))))
+              (multiple-value-bind (x y room) (code-room context look viewport width offset left)
+                (append
+                 (list (frame-item context kind props states rectangle)
+                       (make-item nil nil viewport
+                                  :look look :clip (inner-clip context look viewport)
+                                  :content (let ((first (max 0 (floor (- (second viewport) y) row))))
+                                             (loop for index from first
+                                                   for line in (nthcdr first lines)
+                                                   for top = (+ y (* index row))
+                                                   while (< top bottom)
+                                                   collect `(:text ,(list x top room row) ,line ,look)))))
+                 (bar-items context viewport extent offset)
+                 (bar-items context viewport width left :direction :horizontal)))))))
 
 ;;; ---- keys and values ----
 

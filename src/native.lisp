@@ -11,6 +11,7 @@
   (handle 0 :read-only t)
   (class nil :read-only t)              ; the node class's name
   (kind nil :read-only t)
+  (node nil)                            ; the node of the program, for its name and its role
   (props '())                           ; an alist, in the order of the ops
   (secrecy nil)                         ; UI:UI-NODE-SECRECY of it: :OWN, :INSIDE or NIL
   (parent nil)
@@ -29,7 +30,8 @@
   (extent nil)                          ; (WIDTH HEIGHT) of what is in the viewport
   (list nil)                            ; the rectangle of an open menu's list
   (strip nil)                           ; how far tabs can be scrolled that do not fit, or NIL
-  (picture nil))
+  (picture nil)
+  (account nil))                        ; its ACCOUNT for assistive clients, NIL until one asks
 
 (defmethod print-object ((native native) stream)
   (print-unreadable-object (native stream :type t)

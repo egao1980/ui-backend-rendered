@@ -72,6 +72,12 @@ no field takes text. MULTILINE is true for a field of several lines.")
   (:documentation "The core ended a composition by itself: the input method is to forget it.")
   (:method ((host rendered-host)) nil))
 
+(defgeneric host-accessibility-changed (host)
+  (:documentation "What RENDERED-ACCESSIBILITY-TREE or RENDERED-ACCESSIBILITY-UPDATE answered last
+may not be so any more. It is called once until one of them is called again, and never before the
+first call.")
+  (:method ((host rendered-host)) nil))
+
 ;;; ---- a host that writes down what it is told ----
 
 (defclass recording-host (rendered-host)
@@ -92,7 +98,7 @@ a host that draws later."))
 
 (defun recording-host-calls (host)
   "What HOST was told, oldest first: (:REDRAW X Y W H) (:CURSOR SHAPE) (:CLIPBOARD TEXT)
-(:INPUT-METHOD X Y W H) (:TEXT-INPUT TYPE MULTILINE) (:CANCEL-COMPOSITION)."
+(:INPUT-METHOD X Y W H) (:TEXT-INPUT TYPE MULTILINE) (:CANCEL-COMPOSITION) (:ACCESSIBILITY)."
   (reverse (recorded-calls host)))
 
 (defun reset-recording-host (host)
@@ -120,3 +126,6 @@ a host that draws later."))
 
 (defmethod host-cancel-composition ((host recording-host))
   (push (list :cancel-composition) (recorded-calls host)))
+
+(defmethod host-accessibility-changed ((host recording-host))
+  (push (list :accessibility) (recorded-calls host)))
