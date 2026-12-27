@@ -94,6 +94,12 @@ is. NIL for anything else."
           (indices (nth at indices))
           (t (+ at (or (getf props :offset) 0))))))
 
+(defun row-record (kind props index)
+  "(:RECORD . KEY) for the row at INDEX of a table with keys, which is its record wherever it stands;
+NIL for every other row."
+  (let ((keys (when (eq kind :table) (nthcdr index (getf props :row-keys)))))
+    (when keys (cons :record (first keys)))))
+
 (defun row-selected-p (kind props index)
   "True when the row at INDEX is selected; INDEX is NIL for no row in particular."
   (let ((key (and index (row-key kind props index))))

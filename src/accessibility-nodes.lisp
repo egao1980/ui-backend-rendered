@@ -331,7 +331,7 @@ what the program or the person put into it."
                           (scroll-properties backend native))))))))
 
 (defun numbers (value low high step)
-  "The numbers of a widget. What no double holds is left out: AccessKit takes no such number."
+  "The numbers of a widget. What no double holds is left out: a host has no such number."
   (flet ((told (number) (and number (double-p number) number)))
     (list :numeric-value (told value) :min-numeric-value (told low) :max-numeric-value (told high)
           :numeric-value-step (told step))))
@@ -383,8 +383,12 @@ not asked of a secret.")
 (define-properties (:item-list :collection) (backend native props)
   (list :size-of-set (max (or (getf props :total) 0) (length (told-children native)))))
 
-(define-properties (:listbox :tree) (backend native props)
-  (list :size-of-set (all-rows (native-kind native) props)
+(define-properties (:listbox) (backend native props)
+  (list :size-of-set (all-rows :listbox props)
+        :multiselectable (eq (selection-mode native) :multiple)))
+
+(define-properties (:tree) (backend native props)
+  (list :size-of-set (nth-value 1 (placed-children native)) ; each open item counts its own
         :multiselectable (eq (selection-mode native) :multiple)))
 
 (define-properties (:radio-group) (backend native props)

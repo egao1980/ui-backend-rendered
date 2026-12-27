@@ -5,19 +5,30 @@
 (defun row-total (backend native)
   (all-rows (native-kind native) (props-of backend native)))
 
-(defun follow-row (kind props index key)
-  "The number and the key now of the row that was number INDEX and had KEY, two values: by
-its key, and when it is gone the nearest number."
+(defun row-mark (kind props index)
+  "What the row at INDEX is known by when the rows change: its record, or its key."
+  (or (row-record kind props index) (row-key kind props index)))
+
+(defun marked-number (kind props mark)
+  "The number of the row with the ROW-MARK MARK, or NIL."
+  ;; the key of a table's row is a number, so a list is a record
+  (if (and (eq kind :table) (consp mark))
+      (position (rest mark) (getf props :row-keys) :test #'equal)
+      (row-number kind props mark)))
+
+(defun follow-row (kind props index mark)
+  "The number and the ROW-MARK now of the row that was number INDEX and had MARK, two values: by
+its mark, and when it is gone the nearest number."
   (let ((total (all-rows kind props)))
     (if (or (null index) (zerop total))
-        (values index key)              ; its row may come back
-        (flet ((key-at (index) (when (< index total) (row-key kind props index))))
-          (let ((index (clamp (or (and key (not (equal key (key-at index)))
-                                       (row-number kind props key))
+        (values index mark)             ; its row may come back
+        (flet ((mark-at (index) (when (< index total) (row-mark kind props index))))
+          (let ((index (clamp (or (and mark (not (equal mark (mark-at index)))
+                                       (marked-number kind props mark))
                                   index)
                               0 (1- total))))
             ;; a row that is not mounted says no key; it is the same one when it is again
-            (values index (or (key-at index) key)))))))
+            (values index (or (mark-at index) mark)))))))
 
 (defun marked-row (backend native mark)
   "The number of the row MARK is on, or NIL: :ROW, the cursor, or :ROW-ANCHOR, where the
@@ -37,7 +48,7 @@ selection began. Both stay with their rows when the rows change."
   (marked-row backend native mark)
   (setf (view native mark) index
         (nth (if (eq mark :row) 1 2) (view native :row-places))
-        (row-key (native-kind native) (props-of backend native) index)))
+        (row-mark (native-kind native) (props-of backend native) index)))
 
 (defun current-row (backend native)
   "The row the cursor is on; the first before it was moved. NIL when there are no rows."
