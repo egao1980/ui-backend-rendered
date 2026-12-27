@@ -65,7 +65,13 @@ A backend for another window system needs three things. All of it is exported an
 
 `stack-ui:backend-wait` and `stack-ui:backend-capture` are the backend's own. For a capture take `(rendered-draw-list run nil t)`: it hides what an agent may not read.
 
-`recording-host` writes down what it is told. It is for tests of a host's loop. `tests/second-host-test.lisp` is a small host that is no window: it draws programs of ui-protocol's gallery on canvas-protocol's recording renderer.
+`recording-host` writes down what it is told. It is for tests of a host's loop. `tests/second-host-test.lisp` is a small host that is no window: it draws programs of ui-protocol's gallery on canvas-protocol's recording renderer, and as SVG with [canvas-backend-svg](https://github.com/egao1980/canvas-backend-svg):
+
+```lisp
+(canvas:to-html (canvas:drawing-node (ui-backend-rendered:rendered-draw-list run)
+                                     :width 320 :height 200 :id "counter"
+                                     :backend canvas-backend-svg:*svg-drawing-backend*))
+```
 
 ## One widget, with no run
 

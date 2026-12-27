@@ -74,3 +74,24 @@ clipboard and no input method."))
     ;; the clipboard of a host without one is the core's own
     (press run "Ctrl+A" "Ctrl+C")
     (ok (equal (core:host-clipboard-text host) "Ada"))))
+
+;;; The same host with canvas-backend-svg in place of a renderer: a program as text for a page.
+
+(defun svg-window (run)
+  "The window of RUN as the text of an <svg>."
+  (canvas:to-html (canvas:drawing-node (core:rendered-draw-list run)
+                                       :width 800 :height 600 :id "window"
+                                       :backend canvas-backend-svg:*svg-drawing-backend*)))
+
+(deftest-parametrize a-gallery-program-as-svg
+    ((name)
+     (:counter)
+     (:form)
+     (:catalog)
+     (:vocabulary))
+  ;; an operation that SVG cannot draw is an UNSUPPORTED-DRAW-OPERATION and fails the case
+  (let ((svg (svg-window (paper-session name))))
+    (ok (search "<svg" svg))
+    (ok (search "</text>" svg) "its texts are texts")
+    (ok (null (canvas:csp-violations svg)) "a page may show it")
+    (ok (equal svg (svg-window (paper-session name))) "the same program gives the same text")))

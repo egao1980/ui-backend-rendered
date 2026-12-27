@@ -81,6 +81,8 @@
                "ui-layout/gallery"
                ;; the tests read which libraries are loaded
                "cffi"
+               ;; the second host's renderer
+               (:version "canvas-backend-svg" "0.7.0")
                (:version "bordeaux-threads" "0.9.4")
                (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2"))
