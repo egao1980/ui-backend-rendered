@@ -13,13 +13,14 @@
 ;;;   (:wide-strip H) tabs that do not fit beside each other
 ;;;   (:resizable H) a split that takes a :CHANGE or has a position of its own
 ;;;   (:read-only H) a field with :READ-ONLY
-;;;   (:hears H EVENT) a drawing whose program takes the EVENT :KEY or :POINTER
+;;;   (:hears H EVENT) the program takes EVENT: :KEY or :POINTER of a drawing, :DROP of a window
 ;;;   (:cursor-off H) the row or option the keys are on in H is disabled or not mounted
 ;;;   (:context-menu H M) (:draggable H) (:drop-target H)
 ;;;   (:captured H PART) the pointer is held by a drag of PART; PART is :DRAG when H, or a
 ;;;     row of H, is dragged to be dropped, and :DRAWING while a button is down on a drawing
 ;;; Facts of the event being judged:
-;;;   (:key CHORD), with (:plain 1) when the key alone would type
+;;;   (:key CHORD), with (:plain 1) when the key alone would type, and with (:pressed CHORD),
+;;;     the chord of the keys, when they mean another on the platform (+APPLE-KEYS+)
 ;;;   (:pointer GESTURE PART H) H is the deepest node under the pointer, PART one of
 ;;;     its WIDGET-PARTS or :SELF; GESTURE is :press :click :double :triple :context
 ;;;     :middle :drag :drop :move :wheel or :drop-text
@@ -199,6 +200,8 @@
     ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
      :press (:control :text) :caret)
     ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
+     :drop-text (:control :text) :drop-text)
+    ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
      :double (:control :text) :select-word)
     ((:text-input :textarea :number-input :date-input :combobox :file-chooser)
      :triple (:control :text) :select-line)
@@ -242,6 +245,16 @@
 (defparameter +drawing-gestures+ '(:press :context :middle :move)
   "What a drawing that hears the pointer has for itself.")
 
+(defparameter +apple-keys+
+  '(("Meta+a" "Ctrl+a") ("Meta+c" "Ctrl+c") ("Meta+x" "Ctrl+x") ("Meta+v" "Ctrl+v")
+    ("Meta+z" "Ctrl+z") ("Shift+Meta+z" "Ctrl+Shift+z")
+    ("Alt+ArrowLeft" "Ctrl+ArrowLeft") ("Alt+Shift+ArrowLeft" "Ctrl+Shift+ArrowLeft")
+    ("Alt+ArrowRight" "Ctrl+ArrowRight") ("Alt+Shift+ArrowRight" "Ctrl+Shift+ArrowRight")
+    ("Alt+Backspace" "Ctrl+Backspace") ("Alt+Delete" "Ctrl+Delete")
+    ("Meta+ArrowLeft" "Home") ("Shift+Meta+ArrowLeft" "Shift+Home")
+    ("Meta+ArrowRight" "End") ("Shift+Meta+ArrowRight" "Shift+End"))
+  "(PRESSED MEANT): what the keys of a Mac mean in the tables above.")
+
 (defparameter +ways-out+ '("Tab" "Shift+Tab" "F6" "Shift+F6")
   "The keys a drawing that hears keys does not get: a person can always leave it.")
 
@@ -256,7 +269,7 @@
 
 (defparameter +change-actions+
   '(:check :option-next :option-previous :open-list :choose-option :step-up :step-down
-    :value-first :value-last :grab :edit :cut :paste :undo :redo)
+    :value-first :value-last :grab :edit :cut :paste :undo :redo :drop-text)
   "What a read-only field does not do. The caret, the selection and the focus stay.")
 
 (defparameter +row-actions+ '(:select :activate :choose-option :toggle-row :expand)
@@ -283,6 +296,7 @@
     (logic:rule (:top-position ?n) :- (aggregate :max ?n ?x (:top-candidate ?y ?x)))
     (logic:rule (:top ?h) :- (:top-position ?n) (:top-candidate ?h ?n))
     (logic:rule (:modal 1) :- (:top ?s) (:overlay ?s ?r))
+    (logic:rule (:covered 1) :- (:surface ?s ?r) (:overlay ?s ?r))
     (logic:rule (:within ?s ?h) :- (:is-surface ?s) (:child ?s ?h) (not (:is-surface ?h)))
     (logic:rule (:within ?s ?h) :- (:within ?s ?p) (:child ?p ?h) (not (:is-surface ?h)))
     (logic:rule (:reachable ?h) :- (:top ?h))
@@ -335,6 +349,10 @@
     (logic:rule (:in-window ?w ?h) :- (:in-window ?w ?p) (:child ?p ?h))
     (logic:rule (:elsewhere ?h) :- (:in-window ?w ?h) (not (:current ?w)))
     (logic:rule (:live ?h) :- (:reachable ?h) (not (:hidden ?h)) (not (:off ?h)))
+    ;; a program's chords are those that are pressed, not what the platform means by them
+    (logic:rule (:asked ?c) :- (:pressed ?c))
+    (logic:rule (:translated 1) :- (:pressed ?c))
+    (logic:rule (:asked ?c) :- (:key ?c) (not (:translated 1)))
     (logic:rule (:edit-what ?w ?h)
                 :- (:key ?c) (:focus ?h) (:node ?h ?k) (:edit-binding ?k ?c ?w)
                 (not (:refused :edit ?h)))
@@ -411,14 +429,17 @@
     (logic:rule (:intent 20 :click ?h)
                 :- (:chosen ?h) (:in-tray ?h) (:node ?h ?k) (:tray-kind ?k)
                 (not (:hidden ?h)) (not (:off ?h)))
+    (logic:rule (:intent 20 :drop-files ?w)
+                :- (:files-dropped 1) (:current ?w) (:hears ?w :drop) (not (:covered 1))
+                (not (:off ?w)))
     (logic:rule (:intent 25 ?a ?s)
                 :- (:key ?c) (:top ?s) (:node ?s ?k) (:surface-binding ?k ?c ?a))
     (logic:rule (:intent 26 :close ?f)
                 :- (:key "Escape") (:front ?f) (:dismiss ?f ?m) (/= ?m :none))
     (logic:rule (:intent 30 :click ?h)
-                :- (:key ?c) (:shortcut ?h ?c) (not (:typing 1)) (not (:modal 1))
+                :- (:asked ?c) (:shortcut ?h ?c) (not (:typing 1)) (not (:modal 1))
                 (not (:hidden ?h)) (not (:off ?h)) (not (:elsewhere ?h)))
-    (logic:rule (:intent 40 :shortcut 0) :- (:key ?c) (:subscribed ?c) (not (:typing 1)))
+    (logic:rule (:intent 40 :shortcut 0) :- (:asked ?c) (:subscribed ?c) (not (:typing 1)))
     (logic:rule (:intent 45 ?a ?s)
                 :- (:key ?c) (:scroll-key ?c ?a) (:focus ?h) (:scroller ?h ?s))
     (logic:rule (:intent 46 ?a ?s)

@@ -157,3 +157,49 @@
                                             '(:tray :key-path ("tray" "m" "q")))
                      :intent)
                '(20 :click ("tray" "m" "q"))))))
+
+;;; ---- drops ----
+
+(deftest a-text-dropped-in-another-field
+  (let* ((run (start (program (lambda (model)
+                                (declare (ignore model))
+                                (ui:window (list (ui:text-input "a" :key "a" :value "one")
+                                                 (ui:textarea "b" :key "b" :value "two"))
+                                           :key "main" :title "T")))))
+         (field '("main" "b")))
+    (press run "Ctrl+a")
+    (drop-text run field (format nil "x~%y"))
+    (ok (equal (core:rendered-focus run) field))
+    (ok (equal (core:rendered-text-selection run '("main" "a")) '(0 . 3)) "the other keeps its own")
+    (ok (equal (first (core:rendered-undo-counts run field)) 1))
+    (input run :text :text "z")
+    (ok (equal (core:rendered-undo-counts run field) '(2 . 0)) "what is typed next is another edit")
+    (ok (null (input run :pointer-move :x 1 :y 1)) "no button is down")))
+
+(deftest what-a-drop-would-do
+  (let ((run (start (drop-program))))
+    (ok (equal (getf (core:rendered-explain run '(:drop-files :x 1 :y 1 :paths ("a"))) :intent)
+               '(20 :drop-files ("main"))))
+    (multiple-value-bind (x y) (centre run '("main" "f"))
+      (ok (equal (getf (core:rendered-explain run (list :drop-text :x x :y y :text "a")) :intent)
+                 '(20 :drop-text ("main" "f")))))
+    (ok (null (program-log (ui:ui-run-program run))))))
+
+;;; ---- a Mac's keys ----
+
+(deftest a-program-s-chords-on-a-mac
+  (flet ((on (shortcut &rest chords)
+           (let ((run (start-on
+                       (make-backend :host (make-instance 'mac-host
+                                                          :scale 1 :appearance :light :abilities '()
+                                                          :theme canvas:*default-theme*))
+                       (window-of (ui:menu-bar
+                                   (list (ui:menu "M" (list (ui:menu-item "I" :key "i" :on-click :i
+                                                                              :shortcut shortcut))
+                                                  :key "m"))
+                                   :key "bar")))))
+             (mapcar #'second (apply #'press run chords)))))
+    (ok (equal (on "Mod+c" "Meta+c") '(:click)))
+    (ok (equal (on "Ctrl+c" "Ctrl+c") '(:click)))
+    (ok (null (on "Ctrl+c" "Meta+c")) "Command is not Ctrl for the program")
+    (ok (null (on "Mod+c" "Ctrl+c")))))

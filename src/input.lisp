@@ -10,6 +10,11 @@
 (deftype click-count () '(integer 1))
 (deftype button-name () '(member :left :middle :right))
 
+(defun strings-p (value)
+  (and (listp value) (null (cdr (last value))) (every #'stringp value)))
+
+(deftype paths () '(satisfies strings-p))
+
 (defparameter +events+
   '((:pointer-down (:x real) (:y real) (:button button-name)
      &optional (:modifiers list) (:clicks click-count))
@@ -28,6 +33,8 @@
     (:appearance (:appearance (member :light :dark)))
     (:theme (:theme canvas:theme))
     (:tray (:key-path list))
+    (:drop-files (:x real) (:y real) (:paths paths))
+    (:drop-text (:x real) (:y real) (:text string))
     (:close))
   "(NAME (KEY TYPE)… &optional (KEY TYPE)…).")
 
@@ -340,11 +347,12 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
 
 (defun event-facts (backend event)
   "What the rules would be told of EVENT, and the native it is about, two values."
-  (destructuring-bind (name &key x y button modifiers chord (clicks 1) key-path &allow-other-keys)
+  (destructuring-bind (name &key x y button modifiers chord (clicks 1) key-path paths text
+                       &allow-other-keys)
       event
-    (flet ((at (gesture)
-             (let ((hit (find-hit backend x y modifiers)))
-               (values (pointer-facts backend gesture hit) (and hit (hit-native hit))))))
+    (labels ((under () (let ((hit (find-hit backend x y modifiers))) (and hit (hit-native hit))))
+             (at (gesture)
+               (values (pointer-facts backend gesture (find-hit backend x y modifiers)) (under))))
       (case name
         (:key (values (key-facts backend (canvas:key-chord-p chord))
                       (stage-focus (backend-stage backend))))
@@ -354,7 +362,9 @@ the run took, (KEY-PATH EVENT . PAYLOAD) each, in their order."
         (:pointer-up (when (eq button :left) (at :click)))
         (:pointer-move (at :move))
         (:wheel (at :wheel))
-        (:tray (tray-facts backend key-path))))))
+        (:tray (tray-facts backend key-path))
+        (:drop-files (values (files-facts paths) (stage-window (backend-stage backend))))
+        (:drop-text (values (text-facts backend x y text) (under)))))))
 
 (defun rendered-explain (run event)
   "What EVENT would do and why, and nothing is done: a plist of :INTENT (RANK ACTION
