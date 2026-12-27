@@ -15,12 +15,15 @@
        t))
 
 (defun tell-drawing (backend track kind &optional button)
-  "Send the drawing of TRACK the place the pointer has, from its own corner."
+  "Send the drawing of TRACK the place the pointer has, from its own corner. One that is not
+enabled or has no place hears it as well while a button is down on it: it heard the press."
   (let* ((native (track-native track)) (rectangle (native-rectangle native)))
-    (when (and rectangle (native-enabled-p native))
-      (destructuring-bind (x y modifiers) (track-place track)
-        (send backend native :pointer kind (- x (first rectangle)) (- y (second rectangle))
-              button modifiers)))))
+    (when rectangle
+      (setf (track-corner track) (list (first rectangle) (second rectangle))))
+    (when (or (track-buttons track) (and rectangle (native-enabled-p native)))
+      (when (eq kind :move) (setf (native-moved native) (ui:backend-clock backend)))
+      (destructuring-bind ((x y modifiers) (left top)) (list (track-place track) (track-corner track))
+        (send backend native :pointer kind (- x left) (- y top) button modifiers)))))
 
 (defun tell-owed-move (backend track)
   (when (track-owed-p track)
@@ -29,25 +32,35 @@
 
 ;;; ---- moves, at most so many a second ----
 
-(defun rest-from-moves (backend track)
-  "Hold the moves back for a while, then tell the newest of those that came."
-  (let ((rate (prop (track-native track) :pointer-rate)) (stage (backend-stage backend)))
-    (setf (track-timer track)
-          (ui:backend-schedule
-           backend (/ (if (typep rate '(real (0))) rate +pointer-rate+))
-           (lambda ()
-             (setf (track-timer track) nil)
-             (when (track-owed-p track)
-               (with-stage (backend stage)
-                 (if (drawing-live-p backend (track-native track))
-                     (progn (tell-owed-move backend track) (rest-from-moves backend track))
-                     (setf (track-owed-p track) nil)))))))))
+(defun rest-from-moves (backend native)
+  "The seconds until the drawing NATIVE may be told a move again; not more than 0 when it may now.
+The time of the last one is the node's, so a pointer that goes in and out is no quicker."
+  (let ((rate (prop native :pointer-rate)) (moved (native-moved native)))
+    (if moved
+        (- (+ moved (/ (rational (if (typep rate '(real (0))) rate +pointer-rate+))))
+           (ui:backend-clock backend))
+        0)))
+
+(defun tell-move-in-time (backend track)
+  "Tell the move TRACK is owed, now or when its time has come: then the newest of those that came."
+  (let ((rest (rest-from-moves backend (track-native track))) (stage (backend-stage backend)))
+    (if (plusp rest)
+        (setf (track-timer track)
+              (ui:backend-schedule
+               backend rest
+               (lambda ()
+                 (setf (track-timer track) nil)
+                 (when (track-owed-p track)
+                   (with-stage (backend stage)
+                     (if (drawing-live-p backend (track-native track))
+                         (tell-move-in-time backend track)
+                         (setf (track-owed-p track) nil)))))))
+        (tell-owed-move backend track))))
 
 (defun track-move (backend track place)
-  (setf (track-place track) place)
-  (if (track-timer track)
-      (setf (track-owed-p track) t)
-      (progn (tell-drawing backend track :move) (rest-from-moves backend track))))
+  (setf (track-place track) place
+        (track-owed-p track) t)
+  (unless (track-timer track) (tell-move-in-time backend track)))
 
 (defun drop-track (backend)
   "The pointer is on no drawing any more."
@@ -64,6 +77,15 @@
       (when place (setf (track-place track) place))
       (tell-drawing backend track :leave)
       (drop-track backend))))
+
+(defun end-press (backend)
+  "Take the pointer from the drawing a button is down on: it heard the press, so it hears that this
+is over, with a :LEAVE. One that is no longer in the tree hears nothing."
+  (let ((track (held-track (backend-stage backend))))
+    (when track
+      (if (mounted-p backend (track-native track))
+          (leave-drawing backend)
+          (drop-track backend)))))
 
 (defun on-drawing-p (backend hit)
   "True when HIT is on the drawing the pointer was on before, and that still hears it."
@@ -87,7 +109,7 @@
     (tell-owed-move backend track)
     (setf (track-place track) place
           (track-buttons track) (remove button (track-buttons track)))
-    (unless (track-buttons track) (release (backend-stage backend)))
+    (unless (track-buttons track) (release backend))
     (tell-drawing backend track :up button)))
 
 (define-action (:point) (backend native hit)

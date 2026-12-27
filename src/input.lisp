@@ -262,7 +262,7 @@ than before."
            (hide-tooltip backend)
            (end-composition backend)
            (when (stage-focus stage) (end-run (stage-focus stage)))
-           (release stage))
+           (release backend))
           ((stage-window stage)
            (setf (shared-active (stage-shared stage)) stage)))
     (setf (stage-window-focused-p stage) (and focused t))

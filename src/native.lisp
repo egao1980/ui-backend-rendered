@@ -30,6 +30,7 @@
   (extent nil)                          ; (WIDTH HEIGHT) of what is in the viewport
   (list nil)                            ; the rectangle of an open menu's list
   (strip nil)                           ; how far tabs can be scrolled that do not fit, or NIL
+  (moved nil)                           ; when a drawing was told a move last
   (picture nil)
   (account nil))                        ; its ACCOUNT for assistive clients, NIL until one asks
 

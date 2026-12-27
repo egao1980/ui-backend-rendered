@@ -39,8 +39,9 @@ the same have the same picture."
   "The drawing NATIVE and what it was told of the pointer that is on it."
   (native nil :read-only t)
   (place nil)                           ; (X Y MODIFIERS) in the window, the newest
+  (corner nil)                          ; (X Y) of the drawing when it was told something last
   (owed-p nil)                          ; true when it was not told yet that it is there
-  (timer nil)                           ; until it goes off no move is told
+  (timer nil)                           ; what will tell it
   (buttons '()))                        ; that are down: the drawing has the pointer
 
 (defun live-parts (kind)

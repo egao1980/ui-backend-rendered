@@ -47,7 +47,7 @@ the run puts back a value the program did not take, but not one it was refused t
                    (ask stage '(:let-go ?h) (standing-facts backend)))
               ;; the rules know no rows
               (and dragging (not (native-enabled-p dragging))))
-      (release stage))))
+      (release backend))))
 
 (defun follow-pointer (backend)
   "What stands under a resting pointer may be another thing now. True when it is."
@@ -65,7 +65,7 @@ back with it, and the host may show it as another window then, so nothing counts
   (let ((stage (backend-stage backend)))
     (drop-lost-composition backend)
     (drop-the-gone backend)
-    (release stage)
+    (release backend)
     (drop-track backend)
     (hide-tooltip backend)
     (forget-ranges backend)
@@ -119,7 +119,7 @@ back with it, and the host may show it as another window then, so nothing counts
     (hide-tooltip backend)
     (forget-ranges backend)
     (drop-track backend)
-    (release stage))
+    (release backend))
   (setf (stage-gone-p stage) t
         (stage-window stage) nil
         (stage-entries stage) '() (stage-damage stage) '()

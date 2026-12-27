@@ -16,7 +16,7 @@
       (end-composition backend)
       (arrange-window backend))
     (act :caret backend native hit)
-    (release stage)
+    (release backend)
     (set-focus backend native nil)
     (enter-text backend native *dropped* :paste)))
 

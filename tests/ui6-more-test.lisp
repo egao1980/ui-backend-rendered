@@ -460,19 +460,34 @@
 (deftest-parametrize a-press-ends-with-a-leave
     ((how)
      ('(:focus))
-     ('(:set :dialog t))
-     ('(:set :props (:enabled nil)))
-     ('(:set :props (:visible nil)))
-     ('(:set :hidden t)))
+     ('(:set :dialog t)))
   (let ((run (start-pressed)))
     (ok (= 2 (length (heard-of-pointer run))))
-    (if (equal how '(:focus))
-        (input run :window-focus :focused nil)
-        (change run :set (second how) (third how)))
+    (cond ((equal how '(:focus)) (input run :window-focus :focused nil))
+          (t (change run :set (second how) (third how))
+             (ui:ui-run-step run)))
     (ok (equal (nthcdr 2 (heard-of-pointer run)) '((:p :move 7 5 nil nil) (:p :leave 7 5 nil nil))))
     (ok (null (input run :pointer-up :x 27 :y 25 :button :left)))
     (advance run 1)
     (ok (= 4 (length (heard-of-pointer run))) "and that was all of it")))
+
+;; The core sends the owed move and the leave here too, but ui-protocol 0.23.0 takes no event of a
+;; node that is disabled or hidden: UI:UI-DISPATCH answers NIL, and the program hears neither.
+(deftest-parametrize a-press-on-what-is-put-out-of-reach
+    ((name off on)
+     (:props '(:enabled nil) '())
+     (:props '(:visible nil) '())
+     (:hidden t nil))
+  (let ((run (start-pressed)))
+    (change run :set name off)
+    (ui:ui-run-step run)
+    (ok (null (input run :pointer-up :x 27 :y 25 :button :left)))
+    (advance run 1)
+    (ok (= 2 (length (heard-of-pointer run))))
+    (change run :set name on)
+    (input run :pointer-move :x 200 :y 200)
+    (ok (notany (lambda (event) (equal (cddr event) '(180 180 nil nil))) (heard-of-pointer run))
+        "the press is over: no move outside of it")))
 
 (deftest a-drawing-that-has-gone-hears-nothing
   (let ((run (start-pressed)))
@@ -497,8 +512,11 @@
       (core:with-rendered-window (run '("two"))
         (input run :pointer-down :x 25 :y 25 :button :left))
       (change run :set how "two")
-      (ok (equal (mapcar #'second (heard-of-pointer run))
-                 (if (eq how :hidden) '(:down :leave) '(:down)))
+      (ui:ui-run-step run)
+      ;; of a hidden one see the case before
+      (ok (equal (mapcar #'second (heard-of-pointer run)) '(:down)) how)
+      (ok (null (core:with-rendered-window (run '("two"))
+                  (input run :pointer-up :x 25 :y 25 :button :left)))
           how))))
 
 (deftest the-rate-holds-in-and-out
