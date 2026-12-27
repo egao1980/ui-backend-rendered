@@ -426,8 +426,8 @@
         (core:with-rendered-window (run '("two"))
           (input run :close)
           (asked)
-          (ok (null (input run :key :chord "F6")) how)
-          (ok (null (input run :key :chord "Shift+F6")) how)
+          (ok (null (input run :key :chord "F6")) (string how))
+          (ok (null (input run :key :chord "Shift+F6")) (string how))
           (ok (null (asked)) "from nowhere there is no next one"))
         (input run :key :chord "F6")
         (ok (equal (asked) '((:activate ("three")))) "the others go on without it")))))
@@ -514,10 +514,10 @@
       (change run :set how "two")
       (ui:ui-run-step run)
       ;; of a hidden one see the case before
-      (ok (equal (mapcar #'second (heard-of-pointer run)) '(:down)) how)
+      (ok (equal (mapcar #'second (heard-of-pointer run)) '(:down)) (string how))
       (ok (null (core:with-rendered-window (run '("two"))
                   (input run :pointer-up :x 25 :y 25 :button :left)))
-          how))))
+          (string how)))))
 
 (deftest the-rate-holds-in-and-out
   (let ((run (start-sketch (list :draw-list (square) :width 40 :height 30 :pointer-rate 10)
