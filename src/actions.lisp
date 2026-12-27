@@ -18,7 +18,8 @@ for a gesture and NIL for a key."))
 
 (defun action-p (action)
   "True when ACTION is the name of something the core can do."
-  (and (find-method #'act '() (list `(eql ,action) t t t) nil) t))
+  (let ((any (find-class t)))
+    (and (find-method #'act '() (list `(eql ,action) any any any) nil) t)))
 
 ;;; ---- events ----
 
