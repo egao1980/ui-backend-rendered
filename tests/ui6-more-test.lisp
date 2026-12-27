@@ -405,3 +405,226 @@
                                                (ui:text "words"))
                                          :key "x" :a11y '(:merge t))))))
     (ok (equal (name-of (second (nodes-of (tree run)))) "Two More words"))))
+
+;;; ---- a window that went ----
+
+(deftest f6-in-a-window-that-went
+  ;; three windows, so that there are two to go on to
+  (dolist (how '(:gone :hidden))
+    (let* ((host (platform-host :windows))
+           (run (start-with
+                 host
+                 (program (lambda (model)
+                            (loop for key in '("one" "two" "three")
+                                  unless (equal key (getf model :gone))
+                                    collect (ui:window (list (ui:button key :key "b"))
+                                                       :key key
+                                                       :visible (not (equal key (getf model :hidden)))
+                                                       :on-close (list :set how key))))
+                          :update #'set-update))))
+      (flet ((asked () (remove :activate (notes host) :key #'first :test-not #'eq)))
+        (core:with-rendered-window (run '("two"))
+          (input run :close)
+          (asked)
+          (ok (null (input run :key :chord "F6")) how)
+          (ok (null (input run :key :chord "Shift+F6")) how)
+          (ok (null (asked)) "from nowhere there is no next one"))
+        (input run :key :chord "F6")
+        (ok (equal (asked) '((:activate ("three")))) "the others go on without it")))))
+
+;;; ---- a press on a drawing that something ends ----
+
+(defun start-pressed ()
+  "A drawing that has the pointer since a press at 5, 5, and is owed the move to 7, 5."
+  (let ((run (start (program (lambda (model)
+                               (ui:window (unless (getf model :gone)
+                                            (list* (apply #'sketch "d"
+                                                          (append (getf model :props)
+                                                                  (list :draw-list (square)
+                                                                        :width 40 :height 30))
+                                                          '(:pointer :p))
+                                                   (when (getf model :dialog)
+                                                     (list (ui:dialog (list (ui:text "d"))
+                                                                      :key "x" :title "D")))))
+                                          :key "main" :title "T"
+                                          :visible (not (getf model :hidden))))
+                             :update #'set-update))))
+    (input run :pointer-down :x 25 :y 25 :button :left)
+    (input run :pointer-move :x 26 :y 25)
+    (input run :pointer-move :x 27 :y 25)
+    run))
+
+(defun heard-of-pointer (run)
+  (remove :p (program-log (ui:ui-run-program run)) :key #'first :test-not #'eq))
+
+(deftest-parametrize a-press-ends-with-a-leave
+    ((how)
+     ('(:focus))
+     ('(:set :dialog t))
+     ('(:set :props (:enabled nil)))
+     ('(:set :props (:visible nil)))
+     ('(:set :hidden t)))
+  (let ((run (start-pressed)))
+    (ok (= 2 (length (heard-of-pointer run))))
+    (if (equal how '(:focus))
+        (input run :window-focus :focused nil)
+        (change run :set (second how) (third how)))
+    (ok (equal (nthcdr 2 (heard-of-pointer run)) '((:p :move 7 5 nil nil) (:p :leave 7 5 nil nil))))
+    (ok (null (input run :pointer-up :x 27 :y 25 :button :left)))
+    (advance run 1)
+    (ok (= 4 (length (heard-of-pointer run))) "and that was all of it")))
+
+(deftest a-drawing-that-has-gone-hears-nothing
+  (let ((run (start-pressed)))
+    (change run :set :gone t)
+    (advance run 1)
+    (input run :pointer-up :x 27 :y 25 :button :left)
+    (ok (= 2 (length (heard-of-pointer run))))))
+
+(deftest a-press-in-a-window-that-is-put-away
+  (dolist (how '(:hidden :gone))
+    (let ((run (start-with (platform-host :windows)
+                           (program (lambda (model)
+                                      (loop for key in '("one" "two")
+                                            unless (equal key (getf model :gone))
+                                              collect (ui:window
+                                                       (list (sketch "s" (list :draw-list (square)
+                                                                               :width 40 :height 30)
+                                                                     :pointer :p))
+                                                       :key key
+                                                       :visible (not (equal key (getf model :hidden))))))
+                                    :update #'set-update))))
+      (core:with-rendered-window (run '("two"))
+        (input run :pointer-down :x 25 :y 25 :button :left))
+      (change run :set how "two")
+      (ok (equal (mapcar #'second (heard-of-pointer run))
+                 (if (eq how :hidden) '(:down :leave) '(:down)))
+          how))))
+
+(deftest the-rate-holds-in-and-out
+  (let ((run (start-sketch (list :draw-list (square) :width 40 :height 30 :pointer-rate 10)
+                           :pointer :p)))
+    (input run :pointer-move :x 25 :y 25)
+    (input run :pointer-move :x 200 :y 200)
+    (ok (null (input run :pointer-move :x 26 :y 25)) "it had one just before it left")
+    (advance run 1/10)
+    (ok (equal (heard-of-pointer run)
+               '((:p :move 5 5 nil nil) (:p :leave 180 180 nil nil) (:p :move 6 5 nil nil))))
+    (input run :pointer-move :x 200 :y 200)
+    (advance run 1/10)
+    (ok (equal (input run :pointer-move :x 27 :y 25) '((("main" "d") :pointer :move 7 5 nil nil)))
+        "after its time the first goes at once")))
+
+;;; ---- what a capture has in place of a picture ----
+
+(deftest-parametrize a-secret-picture-keeps-its-size
+    ((make options)
+     ('ui:drawing-view '())
+     ('ui:drawing-view '(:width 40))
+     ('ui:drawing-view '(:height 50))
+     ('ui:drawing-view '(:width 40 :height 30))
+     ('ui:chart '())
+     ('ui:chart '(:width 120))
+     ('ui:chart '(:width 120 :height 80)))
+  (let ((run (start (window-of (apply (if (eq make 'ui:chart)
+                                          (lambda (&rest options)
+                                            (apply #'ui:chart :line :title "Money"
+                                                   :series (list (canvas:make-series "s" '((1 . 2) (2 . 3))))
+                                                   options))
+                                          (lambda (&rest options)
+                                            (apply #'ui:drawing-view :draw-list (square) options)))
+                                      :key "p" :a11y '(:secret t) options)
+                               (ui:button "B" :key "b")))))
+    (dolist (key '("p" "b"))
+      (ok (equal (core:rendered-visible-rectangle run (list "main" key) t)
+                 (core:rendered-visible-rectangle run (list "main" key)))
+          key))))
+
+(deftest a-check-item-in-a-secret-tray
+  (let ((run (start (program (lambda (model)
+                               (list (ui:window '() :key "main")
+                                     (ui:tray :key "tray"
+                                              :a11y (when (getf model :secret) '(:secret t))
+                                              :menu (ui:menu "M"
+                                                             (list (ui:menu-item "On" :key "c" :kind :check
+                                                                                      :checked t))
+                                                             :key "m"))))
+                             :update #'set-update))))
+    (flet ((item () (first (getf (first (core:rendered-trays run)) :entries))))
+      (ok (eq t (getf (item) :checked)))
+      (change run :set :secret t)
+      (ok (eq :checkbox (getf (item) :kind)))
+      (ok (null (getf (item) :checked)) "what was chosen is as secret as its label"))))
+
+;;; ---- the items of a tree in their groups ----
+
+(defun items-of (tree)
+  "(NAME LEVEL POSITION SIZE CHILD...) of the items of TREE, each below the one it is in."
+  (labels ((item (node)
+             (list* (name-of node) (said node :level) (said node :position-in-set)
+                    (said node :size-of-set) (mapcar #'item (children-of tree node)))))
+    (mapcar #'item (children-of tree (access-node tree :tree)))))
+
+(deftest the-parents-of-what-shows
+  (let* ((run (start (window-of
+                      (ui:tree (list (ui:tree-item "first" '() :key "f")
+                                     (ui:tree-item
+                                      "outer"
+                                      (list (ui:tree-item
+                                             "inner"
+                                             (loop for i below 60
+                                                   collect (ui:tree-item (format nil "leaf ~D" i) '()
+                                                                         :key (format nil "~D" i)))
+                                             :key "i" :expanded t))
+                                      :key "o" :expanded t))
+                               :key "l"))))
+         (before (tree run)))
+    (press run "End")
+    (let* ((tree (tree run)) (items (items-of tree)))
+      (ok (null (tree-problems tree)))
+      (ok (= 1 (length items)) "the first item is out of view and has nothing in it")
+      (ok (equal (subseq (first items) 0 4) '("outer" 0 1 1)))
+      (let ((inner (fifth (first items))))
+        (ok (equal (subseq inner 0 4) '("inner" 1 0 60)))
+        (ok (equal (first (last inner)) '("leaf 59" 2 59 nil)))
+        (ok (< (length inner) 40) "but not all that is in it"))
+      (ok (minusp (second (said (access-node tree :tree-item "outer") :bounds))) "it is above the window")
+      (ok (equal (first (access-node tree :tree-item "outer"))
+                 (first (access-node before :tree-item "outer"))))
+      (ok (equal (name-of (focused-node tree)) "leaf 59")))))
+
+(deftest an-item-that-is-hidden-from-clients
+  (let ((run (start (window-of (ui:tree (list (ui:tree-item "a" (list (ui:tree-item "b" '() :key "b"))
+                                                            :key "a" :expanded t :a11y '(:hidden t))
+                                              (ui:tree-item "c" '() :key "c"))
+                                        :key "l")))))
+    (ok (equal (items-of (tree run)) '(("c" 0 1 nil))) "with what is in it, as of every node")))
+
+;;; ---- rows with keys ----
+
+(deftest a-table-that-gets-its-keys-later
+  (let ((run (start (program (lambda (model)
+                               (ui:window (list (ui:table '(("Ada" 1) ("Bob" 0))
+                                                          (list (canvas:column "Name" #'first :name "n"))
+                                                          :key "t" :selection-mode :single
+                                                          :row-key (and (getf model :keys) #'second)))
+                                          :key "main"))
+                             :update #'set-update))))
+    (press run "ArrowDown")
+    (change run :set :keys t)
+    (ok (equal (name-of (focused-node (tree run))) "Bob") "the number of a row is no key")))
+
+(deftest a-current-row-that-goes
+  (let ((run (start-people :row-key #'first :selection-mode :multiple)))
+    (press run "ArrowDown")
+    (give-rows run '("Ada" 36) '("Cid" 41))
+    (ok (equal (name-of (focused-node (tree run))) "Cid, 41") "the nearest number")
+    (give-rows run '("Cid" 41) '("Ada" 36))
+    (ok (equal (name-of (focused-node (tree run))) "Cid, 41") "and that is the record from then on")))
+
+;;; ---- a text for the window ----
+
+(deftest a-window-that-takes-files-only
+  (let ((run (start (drop-program))))
+    (multiple-value-bind (x y) (centre run '("main" "b"))
+      (ok (null (getf (core:rendered-explain run (list :drop-text :x x :y y :text "xy")) :intent))))))
