@@ -1,7 +1,8 @@
 (defpackage #:ui-backend-rendered
-  (:documentation "Drawn widgets for ui-protocol, with no native code. The contracts are
-\"UI3 contract, the core (ui-backend-rendered)\", \"UI4 contract (text input)\" and \"UI5 contract,
-the core (accessibility as data)\" in cl-stack's docs/capabilities/ui.md.")
+  (:documentation "Drawn widgets for ui-protocol: nothing here opens a window or touches a GPU. ICU is
+loaded, through cl-stack-unicode. The contracts are \"UI3 contract, the core (ui-backend-rendered)\",
+\"UI4 contract (text input)\" and \"UI5 contract, the core (accessibility as data)\" in cl-stack's
+docs/capabilities/ui.md.")
   (:use #:cl)
   (:local-nicknames (#:ui #:stack-ui)
                     (#:canvas #:canvas-protocol)

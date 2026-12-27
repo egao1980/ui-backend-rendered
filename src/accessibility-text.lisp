@@ -108,7 +108,7 @@ in the order of the text. NIL when no text field shows there, and for a secret o
 ;;; ---- characters ----
 
 (defparameter +most-characters+ 255
-  "The characters of one run, and the bytes of one character: AccessKit counts both in a byte.")
+  "The characters of one run, and the bytes of one character: a host counts both in a byte.")
 
 (defun cluster-characters (string start end direction)
   "What a client is told of the cluster from START to END of STRING: one character, or several

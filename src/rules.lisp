@@ -13,7 +13,8 @@
 ;;;   (:wide-strip H) tabs that do not fit beside each other
 ;;;   (:resizable H) a split that takes a :CHANGE or has a position of its own
 ;;;   (:read-only H) a field with :READ-ONLY
-;;;   (:hears H EVENT) the program takes EVENT: :KEY or :POINTER of a drawing, :DROP of a window
+;;;   (:hears H EVENT) the program takes EVENT: :KEY or :POINTER of a drawing, :DROP or
+;;;     :DROP-TEXT of a window
 ;;;   (:cursor-off H) the row or option the keys are on in H is disabled or not mounted
 ;;;   (:context-menu H M) (:draggable H) (:drop-target H)
 ;;;   (:captured H PART) the pointer is held by a drag of PART; PART is :DRAG when H, or a
@@ -29,7 +30,8 @@
 ;;;   (:row-has R WHAT) R is enabled and has WHAT itself: :CONTEXT-MENU :DRAG or :ON-DROP.
 ;;;     Rows are no nodes here: a long list would make each event dear
 ;;;   (:chosen H) the system says so of a tray or of something in its menu
-;;;   (:files-dropped 1) on the window, from the desktop
+;;;   (:files-dropped 1) on the window, from the desktop, and (:text-dropped 1) so of a text,
+;;;     beside (:pointer :drop-text PART H): a field takes it before the window does
 ;;; Answers: (:top H) (:modal 1) (:focus-order N H) (:hidden H) (:off H)
 ;;;   (:refused ACTION H) H does not take ACTION now, and (:row-off H) because of its row
 ;;;   (:let-go H) H cannot take the drag that holds the pointer any more
