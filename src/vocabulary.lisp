@@ -1,87 +1,27 @@
 (in-package #:ui-backend-rendered)
 
 ;;; Every node class of ui-protocol, how far it is drawn, its parts and the theme
-;;; component of each part (contract: "The widgets"). This file is specification.
-;;;
-;;; (KIND SUPPORT (PART COMPONENT [VARIANT])...)
-;;;   SUPPORT  :drawn, :partial (the contract says what is missing) or :refused
-;;;   VARIANT  a variant of the component (default :base), or (PROP (VALUE VARIANT)...):
-;;;            chosen by the prop's value, :base when no row fits
-;;; A part with a COMPONENT of NIL has no component of its own in the theme.
+;;; component of each part (contract: "The widgets"). The parts and components are
+;;; theme-protocol's table, which every backend reads (cl-stack docs/capabilities/theme.md).
+;;; How far a widget is drawn is said here.
+
+(defparameter +support+
+  '((:drawn :window :text :heading :button :submit-button :link :checkbox :switch :radio-group
+     :slider :progress :text-input :textarea :number-input :select-input :combobox :option
+     :listbox :tree :tree-item :table :stack :collection :grid :form :card :fieldset :details
+     :tabs :scroll :split :toolbar :status-bar :item-list :kv-list :badge :separator :code-block
+     :menu-bar :menu :menu-item :menu-separator :popover :dialog :alert :file-chooser
+     :drawing-view :tray)
+    ;; the contract says what is missing
+    (:partial :date-input :image :icon :chart))
+  "SUPPORT and the kinds that have it; a kind of the shared table that is not here is
+:REFUSED.")
 
 (defparameter +widgets+
-  '((:window :drawn (:self :page) (:track nil) (:scroll-thumb nil))
-    (:text :drawn (:self :text))
-    (:heading :drawn (:self :heading (:level (1 :h1) (2 :h2) (3 :h3) (4 :h4))))
-    (:button :drawn (:self :button))
-    (:submit-button :drawn (:self :button :primary))
-    (:link :drawn (:self :link))
-    (:checkbox :drawn (:self :label :check) (:box :checkbox) (:label :label :check)
-     (:hint :hint))
-    (:switch :drawn (:self :label :check) (:box :checkbox) (:label :label :check)
-     (:hint :hint))
-    (:radio-group :drawn (:self :fieldset) (:legend :legend) (:option :label :check)
-     (:box :radio) (:hint :hint))
-    (:slider :drawn (:self :slider) (:label :label) (:control :slider) (:thumb :slider)
-     (:hint :hint))
-    (:progress :drawn (:self :progress) (:label :label) (:control :progress))
-    (:text-input :drawn (:self :field) (:label :label) (:control :field) (:text :field)
-                 (:hint :hint))
-    (:textarea :drawn (:self :field :multi-line) (:label :label)
-               (:control :field :multi-line) (:text :field :multi-line) (:hint :hint)
-               (:track nil) (:scroll-thumb nil))
-    (:number-input :drawn (:self :field) (:label :label) (:control :field)
-                   (:text :field) (:up :field :select) (:down :field :select) (:hint :hint))
-    (:date-input :partial (:self :field) (:label :label) (:control :field)
-     (:text :field) (:up :field :select) (:down :field :select) (:hint :hint))
-    (:select-input :drawn (:self :field :select) (:label :label) (:control :field :select)
-     (:text :field :select) (:arrow :field :select) (:list :menu) (:option :menu-item)
-     (:hint :hint))
-    (:combobox :drawn (:self :field :select) (:label :label) (:control :field :select)
-               (:text :field :select) (:arrow :field :select) (:list :menu) (:option :menu-item)
-               (:hint :hint))
-    (:option :drawn (:self :tree-item))
-    (:listbox :drawn (:self :table) (:label :label) (:row :table-row) (:track nil)
-     (:scroll-thumb nil))
-    (:tree :drawn (:self :tree) (:label :label) (:row :tree-item) (:toggle :tree-item)
-     (:track nil) (:scroll-thumb nil))
-    (:tree-item :drawn (:self :tree-item))
-    (:table :drawn (:self :table) (:caption :table-caption) (:header :table-header)
-     (:row :table-row) (:cell :table-cell) (:pager :pager) (:previous :button)
-     (:next :button) (:track nil) (:scroll-thumb nil))
-    (:stack :drawn (:self nil))
-    (:collection :drawn (:self nil))
-    (:grid :drawn (:self nil))
-    (:form :drawn (:self nil))
-    (:card :drawn (:self :card) (:title :heading :h3) (:footer :card-footer))
-    (:fieldset :drawn (:self :fieldset) (:legend :legend))
-    (:details :drawn (:self :details) (:summary :summary))
-    (:tabs :drawn (:self :tab-strip) (:tab :tab) (:pane :tab-panel))
-    (:scroll :drawn (:self nil) (:label :label) (:track nil) (:scroll-thumb nil))
-    (:split :drawn (:self :split) (:first :pane) (:divider :divider) (:second :pane))
-    (:toolbar :drawn (:self :toolbar))
-    (:status-bar :drawn (:self :status))
-    (:item-list :drawn (:self :text) (:marker :text))
-    (:kv-list :drawn (:self :pair-list) (:key :pair-key) (:value :text))
-    (:badge :drawn (:self :badge (:status (:info :info) (:ok :ok) (:warn :warn)
-                                          (:error :error))))
-    (:separator :drawn (:self :separator))
-    (:code-block :drawn (:self :code :block) (:track nil) (:scroll-thumb nil))
-    (:image :partial (:self nil))
-    (:icon :partial (:self :icon))
-    (:chart :partial (:self nil) (:caption :figure-caption))
-    (:menu-bar :drawn (:self :menu-bar))
-    (:menu :drawn (:self :menu) (:title :menu-item))
-    (:menu-item :drawn (:self :menu-item) (:shortcut :text :muted))
-    (:menu-separator :drawn (:self :separator :menu))
-    (:popover :drawn (:self :menu))
-    (:dialog :drawn (:self :dialog) (:title :heading :h2) (:track nil) (:scroll-thumb nil))
-    (:alert :drawn (:self :alert (:kind (:error :error) (:warning :warning)))
-            (:title :heading :h2) (:message :text :muted) (:button :button))
-    (:file-chooser :drawn (:self :dialog) (:title :heading :h2) (:control :field)
-                   (:text :field) (:choose :button :primary) (:cancel :button))
-    (:drawing-view :drawn (:self nil))
-    (:tray :drawn (:self nil))))
+  (loop for (kind . parts) in (theme:theme-widgets)
+        for support = (first (find-if (lambda (row) (member kind (rest row))) +support+))
+        collect (list* kind (or support :refused) parts))
+  "Rows (KIND SUPPORT (PART COMPONENT [VARIANT])...).")
 
 (defun rendered-widgets ()
   "A fresh copy of the table: a row (KIND SUPPORT (PART COMPONENT [VARIANT])...) per class."

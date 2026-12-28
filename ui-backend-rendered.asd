@@ -1,11 +1,13 @@
 (defsystem "ui-backend-rendered"
-  :version "0.1.1"
+  :version "0.1.2"
   :description "Drawn widgets for ui-protocol: node, state and rectangle to a canvas-protocol draw list; layout, rules, focus and input. Opens no window and touches no GPU; its only native library is ICU, through cl-stack-unicode"
   :author "Nikolai Matiushev"
   :license "MIT"
   ;; Nothing that opens a window or touches a GPU, here or below: tests/closure-test.lisp.
   :depends-on ((:version "ui-protocol" "0.23.0")
-               (:version "canvas-protocol" "0.17.0")
+               ;; the theme and the table from widget to component (cl-stack#1391)
+               (:version "theme-protocol" "0.1.0")
+               (:version "canvas-protocol" "0.22.0")
                (:version "cl-stack-unicode" "0.1.3")
                ;; brings optimize-protocol and optimize-backend-cassowary
                (:version "ui-layout" "0.4.0")

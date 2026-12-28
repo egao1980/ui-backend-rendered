@@ -1,7 +1,8 @@
 (in-package #:ui-backend-rendered)
 
-;;; From a node to the theme: which component, variant and states a part has. The table is
-;;; vocabulary.lisp; what depends on the state of a node is here.
+;;; From a node to the theme: which component, variant and states a part has. The table and
+;;; the rules are theme-protocol's WIDGET-THEME; what this backend adds is which rows and tabs
+;;; are selected.
 
 (defun named-kind (class)
   "The keyword of the node class named CLASS when it has a row of its own."
@@ -156,37 +157,15 @@ each part that is not one of a row."
   "True when the node or something above it is not enabled, or its row at INDEX is not."
   (or (getf states :disabled) (not (getf props :enabled t)) (row-off-p props part index)))
 
-(defun theme-variant (kind props states part index variant)
-  "The variant of the part; VARIANT is what its row in the table says."
-  (cond ((consp variant)
-         (destructuring-bind (prop . rows) variant
-           (or (second (assoc (getf props prop) rows)) :base)))
-        ((and (eq part :hint) (getf props :error)) :error)
-        ((and (eq part :divider) (getf props :on-change)) :resizable)
-        ((and (eq kind :button) (getf states :primary)) :primary)
-        ((and (eq kind :alert) (eq part :button) (eql index 0)) :primary)
-        (t (or variant :base))))
-
 (defun widget-theme (kind props states &optional (part :self))
   "The theme's component, its variant (:BASE for none) and the theme's states of PART, a
 name or (NAME INDEX), of a widget: three values."
-  (destructuring-bind (part &optional index) (if (consp part) part (list part))
-    (destructuring-bind (&optional component variant)
-        (rest (assoc part (cddr (assoc kind +widgets+))))
-      (let ((component (if (and (eq component :button) (getf states :toolbar))
-                           :toolbar-button
-                           component))
-            (entry-p (member component '(:field :checkbox :radio :slider))))
-        (values component
-                (theme-variant kind props states part index variant)
-                (append
-                 (when (disabled-p props states part index) '(:disabled))
-                 (when (state-on-part-p (getf states :hover) part index) '(:hover))
-                 (when (state-on-part-p (getf states :pressed) part index) '(:pressed))
-                 (when (state-on-part-p (getf states :focused) part index) '(:focused))
-                 (when (part-selected-p kind props part index) '(:selected))
-                 (when (and entry-p (getf props :error)) '(:invalid))
-                 (when (and entry-p (getf props :read-only)) '(:read-only))))))))
+  (destructuring-bind (name &optional index) (if (consp part) part (list part))
+    (theme:widget-theme kind props
+                        (list* :selected (when (part-selected-p kind props name index)
+                                           (list name index))
+                               states)
+                        part)))
 
 (defun part-look (context kind props states part &optional index)
   "The style of a part of a widget."
