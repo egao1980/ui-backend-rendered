@@ -26,6 +26,11 @@
                               (member component (canvas:theme-components theme)))
                           (format nil "~(~A ~A~): a component of the theme" kind part))))))
 
+(deftest the-components-are-theme-protocols
+  ;; cl-stack#1391: every backend reads one table; how far a widget is drawn is said here
+  (ok (equal (theme-protocol:theme-widgets)
+             (loop for (kind nil . parts) in (core:rendered-widgets) collect (cons kind parts)))))
+
 (deftest-parametrize a-class-has-a-kind
     ((class expected)
      ('ui:button :button)
