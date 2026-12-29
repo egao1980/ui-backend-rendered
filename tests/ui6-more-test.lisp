@@ -89,7 +89,8 @@
       (advance run 1)
       (ok (null (input run :pointer-up :x 31 :y 25 :button :left)))
       (ok (null (input run :pointer-move :x 32 :y 25)))
-      (ok (= said (length (program-log (ui:ui-run-program run)))) "no move is owed any more"))
+      (ok (= (1+ said) (length (program-log (ui:ui-run-program run))))
+          "the owed move is dropped and the leave arrives"))
     (ok (equal (input run :pointer-down :x 40 :y 60 :button :left) '()))
     (ok (equal (click run '("main" "b")) '((("main" "b") :click))) "the pointer is free")))
 
@@ -471,8 +472,8 @@
     (advance run 1)
     (ok (= 4 (length (heard-of-pointer run))) "and that was all of it")))
 
-;; The core sends the owed move and the leave here too, but ui-protocol 0.23.0 takes no event of a
-;; node that is disabled or hidden: UI:UI-DISPATCH answers NIL, and the program hears neither.
+;; The core sends the owed move and the leave here too: ui-protocol delivers the
+;; press's leave to a disabled or hidden node, and keeps dropping the move.
 (deftest-parametrize a-press-on-what-is-put-out-of-reach
     ((name off on)
      (:props '(:enabled nil) '())
@@ -483,7 +484,7 @@
     (ui:ui-run-step run)
     (ok (null (input run :pointer-up :x 27 :y 25 :button :left)))
     (advance run 1)
-    (ok (= 2 (length (heard-of-pointer run))))
+    (ok (= 3 (length (heard-of-pointer run))) (string name))
     (change run :set name on)
     (input run :pointer-move :x 200 :y 200)
     (ok (notany (lambda (event) (equal (cddr event) '(180 180 nil nil))) (heard-of-pointer run))
@@ -514,7 +515,9 @@
       (change run :set how "two")
       (ui:ui-run-step run)
       ;; of a hidden one see the case before
-      (ok (equal (mapcar #'second (heard-of-pointer run)) '(:down)) (string how))
+      (ok (equal (mapcar #'second (heard-of-pointer run))
+                 (if (eq how :hidden) '(:down :leave) '(:down)))
+          (string how))
       (ok (null (core:with-rendered-window (run '("two"))
                   (input run :pointer-up :x 25 :y 25 :button :left)))
           (string how)))))
