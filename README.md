@@ -135,6 +135,8 @@ The contracts are "UI3 contract, the core", "UI4 contract (text input)", "UI5 co
 
 ## Changes
 
+**0.1.3** No dependency on bordeaux-threads: the run is asked which thread it belongs to. The system makes no thread and waits only through `ui-run-wait` of ui-protocol.
+
 **0.1.0** The core of ui-backend-impeller 0.4.1, unchanged, as a system of its own.
 
 ## Tests

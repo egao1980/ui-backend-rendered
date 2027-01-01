@@ -267,8 +267,8 @@
 
 (deftest a-window-only-on-its-thread
   (let ((run (start-many)) (conditions '()))
-    (bt:join-thread
-     (bt:make-thread
+    (threads:join-thread
+     (threads:make-thread
       (lambda ()
         (dolist (function (list #'core:rendered-windows #'core:rendered-trays
                                 (lambda (run)

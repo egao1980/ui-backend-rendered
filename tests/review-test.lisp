@@ -586,7 +586,8 @@ ANSWER the program mounts what is asked for."
 (deftest the-ui-thread-knows-itself
   (let* ((run (start (window-of (ui:text "x" :key "t")))) (backend (ui:ui-run-backend run)))
     (ok (ui:backend-ui-thread-p backend))
-    (ok (not (bt:join-thread (bt:make-thread (lambda () (ui:backend-ui-thread-p backend))))))))
+    (ok (not (threads:join-thread
+              (threads:make-thread (lambda () (ui:backend-ui-thread-p backend))))))))
 
 (deftest a-theme-comes-while-the-run-shows
   (let* ((run (start (window-of (ui:button "A" :key "a"))))

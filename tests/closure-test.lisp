@@ -46,7 +46,7 @@
   (dolist (name (dependencies "ui-backend-rendered"))
     (ok (member name '("ui-protocol" "canvas-protocol" "cl-stack-unicode" "ui-layout" "logic-protocol"
                        "logic-backend-datalog" "optimize-protocol"
-                       "optimize-backend-cassowary" "bordeaux-threads" "theme-protocol")
+                       "optimize-backend-cassowary" "theme-protocol")
                 :test #'string=)
         (format nil "~A is one of the contract's dependencies" name))))
 

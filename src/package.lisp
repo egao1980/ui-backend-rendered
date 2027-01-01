@@ -9,8 +9,7 @@ docs/capabilities/ui.md.")
                     (#:theme #:theme-protocol)
                     (#:layout #:ui-layout)
                     (#:logic #:logic-protocol)
-                    (#:unicode #:unicode-protocol)
-                    (#:bt #:bordeaux-threads-2))
+                    (#:unicode #:unicode-protocol))
   (:export
    ;; the backend
    #:rendered-backend #:make-rendered-backend
