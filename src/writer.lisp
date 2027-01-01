@@ -331,7 +331,7 @@ has no room and is not wrapped."
 otherwise now and then."
   (let* ((stage (backend-stage backend)) (context (backend-context backend))
          (composition (stage-composition stage)))
-    (when (or (stage-texts-gone-p stage) (> (context-laid-out context) +kept-data+))
+    (when (or (stage-texts-gone-p stage) (> (measures-laid-out (context-measures context)) +kept-data+))
       (setf (stage-texts-gone-p stage) nil)
       (let ((texts '()))
         (walk-stage (lambda (native)

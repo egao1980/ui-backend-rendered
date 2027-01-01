@@ -10,6 +10,7 @@
 
 (define-widget (:text-input) (kind props states context)
   (:size (width) (field-size kind props states context))
+  (:line () (field-line kind props states context))
   (:items (rectangle)
           (multiple-value-bind (label control hint) (field-bands kind props states rectangle context)
             (labelled kind props states context label hint
@@ -19,6 +20,7 @@
 
 (define-widget (:textarea) (kind props states context)
   (:size (width) (field-size kind props states context))
+  (:line () (field-line kind props states context))
   (:viewport (rectangle)
              (let* ((control (nth-value 1 (field-bands kind props states rectangle context)))
                     (room (text-room kind props states control context)))
@@ -53,6 +55,7 @@
 
 (define-widget (:number-input :date-input) (kind props states context)
   (:size (width) (field-size kind props states context))
+  (:line () (field-line kind props states context))
   (:items (rectangle)
           (multiple-value-bind (label control hint) (field-bands kind props states rectangle context)
             (let* ((arrows (arrow-column kind context control))
@@ -121,6 +124,7 @@ with all options under the control, or above it when :OPEN is :ABOVE."
 
 (define-widget (:select-input :combobox) (kind props states context)
   (:size (width) (field-size kind props states context))
+  (:line () (field-line kind props states context))
   (:items (rectangle)
           (multiple-value-bind (label control hint) (field-bands kind props states rectangle context)
             (labelled kind props states context label hint
@@ -153,6 +157,7 @@ one, is a third."
 
 (define-widget (:progress) (kind props states context)
   (:size (width) (field-size kind props states context))
+  (:line () (field-line kind props states context))
   (:items (rectangle)
           (multiple-value-bind (label control hint) (field-bands kind props states rectangle context)
             (let ((look (part-look context kind props states :control))
@@ -171,6 +176,7 @@ one, is a third."
 
 (define-widget (:slider) (kind props states context)
   (:size (width) (field-size kind props states context))
+  (:line () (field-line kind props states context))
   (:items (rectangle)
           (multiple-value-bind (label control hint) (field-bands kind props states rectangle context)
             (destructuring-bind (x y width height) control
@@ -233,6 +239,10 @@ one, is a third."
                           0))
                    (+ (max side (line-height context look))
                       (hint-room context kind props states)))))
+  (:line ()
+         (let ((look (part-look context kind props states :label)))
+           (values look 0 (max (look-metric context (part-look context kind props states :box) :size)
+                               (line-height context look)))))
   (:items (rectangle)
           (let* ((beside (or (beside-label states (third rectangle) context) 0))
                  (whole (inset rectangle (list 0 0 0 beside)))

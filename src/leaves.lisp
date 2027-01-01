@@ -8,6 +8,9 @@
   (:size (width)
          (text-extent context (part-look context kind props states :self)
                       (shown-of props (getf props :string)) width))
+  (:line ()
+         (let ((look (part-look context kind props states :self)))
+           (values look 0 (font-line context look))))
   (:items (rectangle)
           (list (text-item :self nil rectangle (shown-of props (getf props :string))
                            (part-look context kind props states :self) :wrap t))))
@@ -21,6 +24,7 @@
 (define-widget (:heading :link) (kind props states context)
   (:size (width)
     (text-extent context (part-look context kind props states :self) (line-label kind props)))
+  (:line () (whole-line kind props states context :self))
   (:items (rectangle)
     (let ((look (part-look context kind props states :self)))
       (list (make-item :self nil rectangle
@@ -43,6 +47,7 @@
   (:size (width)
     (button-size context (part-look context kind props states :self)
                  (shown (getf props :label))))
+  (:line () (whole-line kind props states context :self))
   (:items (rectangle)
     (list (button-item context (part-look context kind props states :self) :self nil
                        rectangle (shown (getf props :label))))))
@@ -52,6 +57,7 @@
 (define-widget (:badge) (kind props states context)
   (:size (width)
          (button-size context (part-look context kind props states :self) (line-label kind props)))
+  (:line () (whole-line kind props states context :self))
   (:items (rectangle)
           (list (button-item context (part-look context kind props states :self) :self nil
                              rectangle (line-label kind props)))))
@@ -114,6 +120,7 @@
       (if (image-source context (getf props :name))
           (values (icon-side context look) (line-height context look))
           (text-extent context look (icon-label props)))))
+  (:line () (whole-line kind props states context :self))
   (:items (rectangle)
     (let* ((look (part-look context kind props states :self))
            (source (image-source context (getf props :name)))

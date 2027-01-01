@@ -27,6 +27,7 @@
            (values (+ (text-width context look (shown (getf props :label)))
                       (inset-width (look-padding context look)))
                    (look-metric context (look context :menu-item) :height))))
+  (:line () (whole-line kind props states context :title))
   (:items (rectangle)
           ;; the title of an open menu looks as if the pointer were on it
           (let* ((states (if (getf states :list) (list* :hover t states) states))

@@ -82,10 +82,31 @@ may be higher than the room and reach beyond it, for a viewport to cut."
                     collect `(,(if (member key natural :test #'equal) '<= '=)
                               (layout:right ,key) (- (layout:width :self) ,right))))))))
 
-(defun row-constraints (keys insets gap &key (centred '()) (stretched '()))
-  "KEYS from left to right inside INSETS, GAP apart, standing at the bottom; those in
-CENTRED in the middle, those in STRETCHED from top to bottom. A row whose gaps alone are
-wider than the room reaches beyond it."
+(defun line-constraints (context lines top bottom)
+  "The boxes of LINES, rows (KEY ABOVE BELOW), with their lines of text on one line, and that
+in the middle when there is more room between TOP and BOTTOM than they take. ABOVE and BELOW
+are what a box has over its baseline and under it."
+  (flet ((most (size) (first (sort (copy-list lines) #'> :key size))))
+    (when lines
+      (destructuring-bind (highest most-above below) (most #'second)
+        (declare (ignore below))
+        `((>= (layout:top ,highest) ,top)
+          ,@(loop for (key above) in lines
+                  unless (equal key highest)
+                    collect `(= (layout:top ,key)
+                                (+ (layout:top ,highest) ,(snap context (- most-above above))))
+                  ;; a wrapped text is higher than it is alone
+                  collect `(<= (layout:bottom ,key) (- (layout:height :self) ,bottom)))
+          ;; weaker than what keeps the row itself low
+          (:constraint middle
+                       (= (- (layout:top ,highest) ,top)
+                          (- (layout:height :self) ,bottom (layout:bottom ,(first (most #'third)))))
+           :strength (:weak 1/100000)))))))
+
+(defun row-constraints (context keys insets gap &key (lines '()) (stretched '()))
+  "KEYS from left to right inside INSETS, GAP apart. Those in LINES, see LINE-CONSTRAINTS, have
+their texts on one line, those in STRETCHED go from top to bottom, and the rest stands at the
+bottom. A row whose gaps alone are wider than the room reaches beyond it."
   (destructuring-bind (top right bottom left) insets
     (if (null keys)
         (column-constraints keys insets gap)
@@ -94,15 +115,12 @@ wider than the room reaches beyond it."
           (:constraint cut
                        (<= (layout:right ,(first (last keys))) (- (layout:width :self) ,right))
            :strength (:strong 4))
+          ,@(line-constraints context lines top bottom)
           ,@(loop for key in keys
-                  for centre = (member key centred :test #'equal)
-                  collect `(,(if (member key stretched :test #'equal) '= '>=)
-                            (layout:top ,key) ,top)
-                  when centre
-                    collect `(= (layout:center-y ,key)
-                                (/ (+ (layout:height :self) ,(- top bottom)) 2))
-                  collect `(,(if centre '<= '=)
-                            (layout:bottom ,key) (- (layout:height :self) ,bottom)))))))
+                  unless (assoc key lines :test #'equal)
+                    collect `(,(if (member key stretched :test #'equal) '= '>=)
+                              (layout:top ,key) ,top)
+                    and collect `(= (layout:bottom ,key) (- (layout:height :self) ,bottom)))))))
 
 (defun at-least (width name)
   "A wish of a container for the width of its own title."
@@ -237,18 +255,48 @@ of the window at least, or LEAST when that is more."
                                             :natural (natural-keys plan natural))
                         (list (at-least (natural-size plan native) 'title))))))
 
+(defun row-container-p (native)
+  "True for a container that places its children beside each other."
+  (case (native-kind native)
+    ((:status-bar :menu-bar) t)
+    (:toolbar (eq (prop native :orientation :horizontal) :horizontal))
+    ((:stack :collection) (and (eq (prop native :direction) :horizontal)
+                               (not (constrained-p native))
+                               (not (windowed-p native))))))
+
+(defun own-line (plan native)
+  "What NATIVE has above and below the baseline of its line of text, a list; NIL for what has
+no such line. The line of a row is that of its children when all of them have one."
+  (if (row-container-p native)
+      (destructuring-bind (top right bottom left) (frame-insets-of plan native)
+        (declare (ignore right left))
+        (let ((lines (loop for child in (flow-children native)
+                           unless (eq (native-kind child) :separator)
+                             collect (own-line plan child))))
+          (when (and lines (notany #'null lines))
+            (list (+ top (reduce #'max lines :key #'first))
+                  (+ bottom (reduce #'max lines :key #'second))))))
+      (let ((above (widget-baseline (native-kind native) (plan-props plan native)
+                                    (native-given native) (plan-context plan))))
+        (when above
+          (list above (- (nth-value 1 (natural-size plan native)) above))))))
+
 (defun row-box (native plan path)
-  (let ((children (flow-children native)))
-    (flet ((keys (&rest kinds)
-             (loop for child in children
-                   when (or (null kinds) (member (native-kind child) kinds))
-                     collect (node-key plan child))))
-      (layout:box (first (last path))
-                  :children (child-boxes plan children path)
-                  :constraints (row-constraints (keys) (frame-insets-of plan native)
-                                                (gap-of plan native)
-                                                :centred (keys :text)
-                                                :stretched (keys :separator))))))
+  (let* ((children (flow-children native))
+         (boxes (child-boxes plan children path)))
+    (layout:box (first (last path))
+                :children boxes
+                :constraints
+                (row-constraints (plan-context plan)
+                                 (loop for child in children collect (node-key plan child))
+                                 (frame-insets-of plan native) (gap-of plan native)
+                                 :lines (loop for child in children
+                                              for line = (own-line plan child)
+                                              when line
+                                                collect (cons (node-key plan child) line))
+                                 :stretched (loop for child in children
+                                                  when (eq (native-kind child) :separator)
+                                                    collect (node-key plan child))))))
 
 (macrolet ((columns (&rest kinds)
              `(progn ,@(loop for kind in kinds
