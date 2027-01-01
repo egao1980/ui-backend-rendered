@@ -133,6 +133,18 @@ method composes in its place. Of a secret the person sees a mark for each charac
                   (max 0 (- width (fourth insets) right))
                   line))))))
 
+(defun field-line (kind props states context)
+  "The :LINE of a field: that of the text in its control, the first of several. The label above
+it is none. A control with no text stands as if there were one in the middle of it."
+  (multiple-value-bind (width height) (field-size kind props states context)
+    (let* ((look (part-look context kind props states :control))
+           (control (nth-value 1 (field-bands kind props states (list 0 0 width height) context)))
+           (room (if (member kind '(:progress :slider))
+                     control
+                     (text-room kind props states control context))))
+      (values look (second room)
+              (if (eq kind :textarea) (line-height context look) (fourth room))))))
+
 (defun field-places (kind props states room context)
   "The PLACES of the text in a control whose text has ROOM."
   (let ((lines-p (eq kind :textarea)))

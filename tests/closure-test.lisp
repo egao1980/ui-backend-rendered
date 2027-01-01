@@ -53,9 +53,9 @@
 (defparameter +data-files+ '("rules" "vocabulary" "values")
   "Rules and tables, and the arithmetic of dates and typed numbers: no look in them.")
 
-(defparameter +allowed-numbers+ '(-1 0 1 2 4 1/2 1/4 3/4 100 255)
+(defparameter +allowed-numbers+ '(-1 0 1 2 4 1/2 1/4 3/4 100 255 1/100000)
   "0, 1, halves, quarters, the four control heights of a field, percent, the largest
-channel.")
+channel, and the weight of the least wish of a row.")
 
 (defun core-sources ()
   (loop for file in (asdf:component-children (asdf:find-system "ui-backend-rendered"))

@@ -89,7 +89,7 @@
     (ok (null (core:rendered-layout-report run)))
     (ok (equal (loop for name in '("nav" "editor" "side")
                      collect (core:rendered-rectangle run (list "main" "work" name)))
-               '((20 68 240 512) (268 68 464 512) (740 68 240 512)))))
+               '((20 75 240 505) (268 75 464 505) (740 75 240 505)))))
   (let ((run (start (ui-layout/gallery:layout-gallery-program :dialog))))
     (ok (null (core:rendered-layout-report run)))
     (ok (canvas:validate-draw-list (picture run)))))

@@ -44,7 +44,7 @@
      ("column at 2" #'column 2
       '((("title") (20 20 360 45/2)) (("go") (20 109/2 39 28))
         (("hi") (20 189/2 360 39/2))))
-     ("row: a text in the middle, the rest at the bottom" #'row 1
+     ("row: one line of text" #'row 1
       '((("r") (20 20 360 28)) (("r" "a") (20 24 13 20)) (("r" "go") (45 20 39 28))))
      ("row at 5/4" #'row 5/4
       '((("r" "a") (20 24 68/5 20)) (("r" "go") (228/5 20 196/5 28))))
@@ -79,6 +79,95 @@
                           rectangle)
                    (format nil "~S ~@[~A~]" path part)))
       (ok (null (core:rendered-layout-report run)) "feasible"))))
+
+;;; ---- texts of one row ----
+
+(defun drawn-baseline (run string)
+  "How far down the window the baseline of the first line of STRING is drawn."
+  (destructuring-bind (string x y style &optional width)
+      (rest (find string (ops :text (picture run)) :key #'second :test #'equal))
+    (declare (ignore x))
+    (canvas:with-text-layout (layout (canvas:make-fixed-measurer) string style width)
+      (+ y (canvas:text-layout-baseline layout)))))
+
+(defun many-children ()
+  "Widgets of different heights and font sizes, each with a text."
+  (list (ui:link "Docs" :key "docs")
+        (ui:button "Info" :key "info")
+        (ui:text "Saved" :key "saved")
+        (ui:icon "save" :label "Icon" :key "icon")
+        (ui:text-input "field" :label "Find" :value "typed" :key "field")
+        (ui:select-input "select" '("chosen") :value "chosen" :key "select")
+        (ui:separator :orientation :vertical :key "line")
+        (ui:heading "Large" :level 1 :key "large")
+        (ui:heading "Small" :level 3 :key "small")
+        (ui:checkbox "check" :label "Check" :key "check")
+        (ui:badge "Badge" :key "badge")))
+
+(defparameter *row-texts*
+  '("Docs" "Info" "Saved" "Icon" "typed" "chosen" "Large" "Small" "Check" "Badge"))
+
+(defun apart (run strings)
+  "The largest difference between the baselines of STRINGS."
+  (let ((lines (loop for string in strings collect (drawn-baseline run string))))
+    (- (reduce #'max lines) (reduce #'min lines))))
+
+(deftest-parametrize the-texts-of-a-row-are-on-one-line
+    ((title make scale)
+     ("toolbar" (lambda (children) (ui:toolbar children :key "r")) 1)
+     ("toolbar at 5/4" (lambda (children) (ui:toolbar children :key "r")) 5/4)
+     ("toolbar at 2" (lambda (children) (ui:toolbar children :key "r")) 2)
+     ("stack" (lambda (children) (ui:stack children :direction :horizontal :key "r")) 1)
+     ("status bar" (lambda (children) (ui:status-bar children :key "r")) 1)
+     ("row in a toolbar"
+      (lambda (children)
+        (ui:toolbar (list (first children)
+                          (ui:stack (rest children) :direction :horizontal :key "in"))
+                    :key "r"))
+      1))
+  (testing title
+    (let ((run (start (window-of (funcall make (many-children))) :width 1200 :scale scale)))
+      (ok (<= (apart run '("Docs" "Info" "Saved" "Icon")) 0) "one font, one line")
+      ;; each text begins on a pixel, so another font may be half a pixel off either way
+      (ok (<= (apart run *row-texts*) (/ scale)) "other fonts to the pixel")
+      (ok (null (core:rendered-layout-report run)) "feasible"))))
+
+(defun no-higher-than-p (run inner outer)
+  (destructuring-bind ((y height) (top room))
+      (loop for path in (list inner outer)
+            collect (destructuring-bind (x y width height)
+                        (core:rendered-rectangle run (cons "main" path))
+                      (declare (ignore x width))
+                      (list y height)))
+    (<= top y (+ y height) (+ top room))))
+
+(deftest a-row-with-something-taller
+  (let ((run (start (window-of (ui:stack (list (ui:image "a.png" :alt "A" :width 40 :height 80 :key "image")
+                                               (ui:button "Info" :key "info")
+                                               (ui:link "Docs" :key "docs"))
+                                         :direction :horizontal :key "r")))))
+    (ok (zerop (apart run '("Info" "Docs"))) "the texts are on one line")
+    (ok (equal (core:rendered-rectangle run '("main" "r" "image")) '(20 20 40 80)))
+    (ok (equal (core:rendered-rectangle run '("main" "r" "info")) '(72 46 52 28))
+        "which is in the middle")))
+
+(deftest a-row-with-a-text-of-several-lines
+  (let* ((long "many words that are far too long for one line of this window, so they wrap")
+         (run (start (window-of (ui:stack (list (ui:button "Info" :key "info")
+                                                (ui:text long :key "long"))
+                                          :direction :horizontal :key "r"))
+                     :width 200)))
+    (ok (< 40 (fourth (core:rendered-rectangle run '("main" "r" "long")))) "it wraps")
+    (ok (zerop (apart run (list "Info" long))) "its first line is the row's")
+    (ok (equal (subseq (core:rendered-rectangle run '("main" "r" "info")) 0 2) '(20 20))
+        "and the row no higher than it must be")
+    (ok (no-higher-than-p run '("r" "long") '("r")))))
+
+(deftest a-row-with-a-label-above-a-field
+  (let ((run (start (window-of (ui:stack (list (ui:text-input "q" :label "Find" :value "typed" :key "q")
+                                               (ui:button "Go" :key "go"))
+                                         :direction :horizontal :key "r")))))
+    (ok (zerop (apart run '("typed" "Go"))) "the button goes with the field, not with its label")))
 
 (deftest a-scroll-child-fills-the-window
   (let ((run (start (window-of (ui:text "a" :key "t")

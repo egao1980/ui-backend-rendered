@@ -32,6 +32,14 @@ padding. The layout puts the children inside.")
     (declare (ignore kind props states context))
     (even-insets 0)))
 
+(defgeneric widget-baseline (kind props states context)
+  (:documentation "How far below the top of a widget of its natural size the baseline of its
+line of text is, not rounded; NIL for one that has no such line. In a row of widgets these
+lines are one.")
+  (:method (kind props states context)
+    (declare (ignore kind props states context))
+    nil))
+
 (defgeneric viewport (kind props states rectangle context)
   (:documentation "For a widget that scrolls its own rows or lines in RECTANGLE: the
 rectangle they show in, and the width and height of all of them, three values. NIL for the
@@ -43,6 +51,8 @@ others.")
 (defmacro define-widget (kinds (kind props states context) &body clauses)
   "What widgets of KINDS are:
   (:SIZE (WIDTH) FORM...)      width and height, rounded up to the grid here
+  (:LINE () FORM...)           the style of its line of text, and the top and the height of the
+                               room in whose middle that stands; see WIDGET-BASELINE
   (:INSETS () FORM...)         the room round the children, see CONTENT-INSETS
   (:VIEWPORT (RECTANGLE) FORM...)  see VIEWPORT
   (:ITEMS (RECTANGLE) FORM...) a list of items, NILs left out."
@@ -54,6 +64,9 @@ others.")
                          (declare (ignorable ,props ,states ,argument))
                          (multiple-value-bind (width height) (progn ,@body)
                            (values (snap-up ,context width) (snap-up ,context height)))))
+               (:line `(defmethod widget-baseline ((,kind (eql ,name)) ,props ,states ,context)
+                         (declare (ignorable ,props ,states))
+                         (multiple-value-call #'line-baseline ,context (progn ,@body))))
                (:insets `(defmethod content-insets ((,kind (eql ,name)) ,props ,states
                                                     ,context)
                            (declare (ignorable ,props ,states))
@@ -144,3 +157,8 @@ is empty."
   "A part that is one text; KEYS as :TEXT of an item's content takes them."
   (make-item part index rectangle :look look
                                   :content (list (list* :text rectangle string look keys))))
+
+(defun whole-line (kind props states context part)
+  "The :LINE of a widget that is as high as its one line, a text of PART, has room."
+  (values (part-look context kind props states part)
+          0 (nth-value 1 (widget-size kind props states context))))

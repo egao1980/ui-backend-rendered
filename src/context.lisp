@@ -180,6 +180,20 @@ CONTEXT. NIL for no component. Read-only."
   "The room a line of LOOK's text takes: rounded up to the grid."
   (snap-up context (font-line context look)))
 
+(defun font-baseline (context look)
+  "How far below the top of a line of LOOK's text its baseline is; not rounded."
+  (let ((key (list* :baseline (text-font context look)))
+        (looks (context-looks context)))
+    (or (gethash key looks)
+        (setf (gethash key looks)
+              (canvas:with-text-layout (layout (draw-context-measurer context) "x"
+                                               (text-style context look))
+                (canvas:text-layout-baseline layout))))))
+
+(defun line-baseline (context look top height)
+  "The baseline of a line of LOOK's text that PAINT-TEXT sets in a room from TOP on, HEIGHT high."
+  (+ top (snap context (/ (- height (font-line context look)) 2)) (font-baseline context look)))
+
 (defun text-extent (context look string &optional width)
   "The width and height of STRING, wrapped at WIDTH when that is given; not rounded."
   (canvas:with-text-layout (layout (draw-context-measurer context) string
