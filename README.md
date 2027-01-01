@@ -135,6 +135,8 @@ The contracts are "UI3 contract, the core", "UI4 contract (text input)", "UI5 co
 
 ## Changes
 
+**0.1.4** In a row, a toolbar or a status bar, the texts of the children stand on one line, whatever their sizes and heights ([#7](https://github.com/egao1980/ui-backend-rendered/issues/7)). A widget says where its first line is (`:line` in `define-widget`); images, cards and columns have none and stand at the bottom as before. A change of the scheme lays nothing out and measures no text again when the two schemes of the theme differ in colours and shadows only ([ui-backend-rendered-html#6](https://github.com/egao1980/ui-backend-rendered-html/issues/6)).
+
 **0.1.3** No dependency on bordeaux-threads: the run is asked which thread it belongs to. The system makes no thread and waits only through `ui-run-wait` of ui-protocol.
 
 **0.1.0** The core of ui-backend-impeller 0.4.1, unchanged, as a system of its own.

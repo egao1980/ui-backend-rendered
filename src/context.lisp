@@ -3,6 +3,23 @@
 ;;; What a widget is drawn with: the theme's values, the grid and the measurer. The only
 ;;; file that reads the theme; everything else asks LOOK, TOKEN and METRIC.
 
+(defclass measures ()
+  ((kept :initform (list (make-hash-table :test 'eq) (make-hash-table :test 'eq))
+     :accessor measures-kept
+     :documentation "What was measured once for a value of a program, see KEPT.")
+   (texts :initform (make-hash-table :test 'eq) :accessor measures-texts
+          :documentation "The text of a field -> ((KEY . PLACES)...), see TEXT-PLACES.")
+   (paragraphs :initform '() :accessor measures-paragraphs
+               :documentation "(KEY . table of paragraphs)..., see PARAGRAPH-TABLE.")
+   (laid-out :initform 0 :accessor measures-laid-out
+             :documentation "The texts and paragraphs laid out since the last KEEP-TEXTS.")
+   (baselines :initform (make-hash-table :test 'equal) :reader measures-baselines
+              :documentation "(FAMILIES SIZE WEIGHT LEADING) -> see FONT-BASELINE.")
+   (styles :initform (make-hash-table :test 'equal) :reader measures-styles
+           :documentation "(COMPONENT VARIANT . STATES) -> properties and names of tokens."))
+  (:documentation "What is worked out of a theme and does not depend on its colours. Two contexts
+that differ in colours only have the same one, and with it the same layout."))
+
 (defclass draw-context ()
   ((theme :initarg :theme :reader draw-context-theme
           :documentation "The CANVAS:THEME every colour, size, weight and radius comes from.")
@@ -16,15 +33,8 @@
            :documentation "NIL, or a function from an asset name to an image source or NIL.")
    (looks :initform (make-hash-table :test 'equal) :reader context-looks
           :documentation "(COMPONENT VARIANT . STATES) -> the resolved style, see LOOK.")
-   (kept :initform (list (make-hash-table :test 'eq) (make-hash-table :test 'eq))
-     :accessor context-kept
-     :documentation "What was measured once for a value of a program, see KEPT.")
-   (texts :initform (make-hash-table :test 'eq) :accessor context-texts
-          :documentation "The text of a field -> ((KEY . PLACES)...), see TEXT-PLACES.")
-   (paragraphs :initform '() :accessor context-paragraphs
-               :documentation "(KEY . table of paragraphs)..., see PARAGRAPH-TABLE.")
-   (laid-out :initform 0 :accessor context-laid-out
-             :documentation "The texts and paragraphs laid out since the last KEEP-TEXTS."))
+   (measures :initform (make-instance 'measures) :initarg :measures :reader context-measures
+             :documentation "The MEASURES, those of another scheme's context as well."))
   (:documentation "What a widget is drawn with. Read-only: another theme, scheme or scale
 is another context, so nothing kept in one can be out of date."))
 
@@ -48,6 +58,21 @@ is another context, so nothing kept in one can be out of date."))
   (make-instance 'draw-context :theme theme :scheme scheme :measurer measurer
                                :scale (rational scale) :images images))
 
+(defun colors-only-p (theme)
+  "True when the two schemes of THEME differ in colours and shadows only: in nothing that has a size."
+  (loop for token in (canvas:theme-tokens theme)
+        always (or (member (canvas:theme-token-kind token) '(:color :shadow))
+                   (equalp (canvas:theme-token-light token) (canvas:theme-token-dark token)))))
+
+(defun context-in-scheme (context scheme)
+  "CONTEXT in SCHEME. It shares the MEASURES when only colours can differ."
+  (apply #'make-instance 'draw-context
+         :theme (draw-context-theme context) :scheme scheme
+         :measurer (draw-context-measurer context) :scale (draw-context-scale context)
+         :images (draw-context-images context)
+         (when (colors-only-p (draw-context-theme context))
+           (list :measures (context-measures context)))))
+
 ;;; ---- measured once ----
 ;;; Rows, lines and a long text are values that a program replaces and does not change, so
 ;;; what is measured for one holds as long as the program keeps the very same object.
@@ -60,13 +85,14 @@ is another context, so nothing kept in one can be out of date."))
 
 (defun measures-cell (context data)
   "The list (NIL (KEY . MEASURE)...) kept for the object DATA."
-  (destructuring-bind (recent older) (context-kept context)
-    (or (gethash data recent)
-        (let ((cell (or (gethash data older) (list nil))))
-          (when (>= (hash-table-count recent) +kept-data+)
-            (shiftf older recent (make-hash-table :test 'eq))
-            (setf (context-kept context) (list recent older)))
-          (setf (gethash data recent) cell)))))
+  (let ((measures (context-measures context)))
+    (destructuring-bind (recent older) (measures-kept measures)
+      (or (gethash data recent)
+          (let ((cell (or (gethash data older) (list nil))))
+            (when (>= (hash-table-count recent) +kept-data+)
+              (shiftf older recent (make-hash-table :test 'eq))
+              (setf (measures-kept measures) (list recent older)))
+            (setf (gethash data recent) cell))))))
 
 (defun call-kept (context data key measure)
   (let* ((cell (measures-cell context data))
@@ -119,6 +145,16 @@ is another context, so nothing kept in one can be out of date."))
   "The length token NAME on the grid."
   (snap-metric context (token context name)))
 
+(defun style-tokens (context component variant states)
+  "The style of COMPONENT as the theme says it: a plist of property and name of a token."
+  (let ((key (list* component variant states)) (styles (measures-styles (context-measures context))))
+    (multiple-value-bind (kept found) (gethash key styles)
+      (if found
+          kept
+          (setf (gethash key styles)
+                (canvas:component-style (draw-context-theme context) component
+                                        :variant variant :states states))))))
+
 (defun look (context component &key (variant :base) states)
   "The style of COMPONENT: a plist of property and value (not of token names), kept in
 CONTEXT. NIL for no component. Read-only."
@@ -129,10 +165,8 @@ CONTEXT. NIL for no component. Read-only."
         (if found
             kept
             (setf (gethash key looks)
-                  (loop for (property name)
-                          on (canvas:component-style (draw-context-theme context) component
-                                                     :variant variant :states states)
-                        by #'cddr
+                  (loop for (property name) on (style-tokens context component variant states)
+                          by #'cddr
                         collect property
                         collect (token context name))))))))
 
@@ -182,10 +216,9 @@ CONTEXT. NIL for no component. Read-only."
 
 (defun font-baseline (context look)
   "How far below the top of a line of LOOK's text its baseline is; not rounded."
-  (let ((key (list* :baseline (text-font context look)))
-        (looks (context-looks context)))
-    (or (gethash key looks)
-        (setf (gethash key looks)
+  (let ((key (text-font context look)) (baselines (measures-baselines (context-measures context))))
+    (or (gethash key baselines)
+        (setf (gethash key baselines)
               (canvas:with-text-layout (layout (draw-context-measurer context) "x"
                                                (text-style context look))
                 (canvas:text-layout-baseline layout))))))

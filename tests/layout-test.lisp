@@ -319,6 +319,48 @@
     (ok (equal (core:rendered-damage run) '((20 20 360 20))) "its rectangle")
     (ok (null (core:rendered-damage run)) "taken once")))
 
+(defun in-the-dark (program &rest options)
+  "PROGRAM started in the light and switched to the dark, the same started in the dark, and how
+many layouts the switch took."
+  (let* ((run (apply #'start (funcall program) options))
+         (before (progn (picture run) (getf (core:rendered-counts run) :layouts))))
+    (input run :appearance :appearance :dark)
+    (values run (apply #'start (funcall program) :scheme :dark options)
+            (- (getf (core:rendered-counts run) :layouts) before))))
+
+(defun every-rectangle (run)
+  (loop for key in '("toolbar" "field" "area" "list" "table")
+        collect (core:rendered-rectangle run (list "main" key))))
+
+(defun many-kinds ()
+  (window-of (ui:toolbar (many-children) :key "toolbar")
+             (ui:text-input "field" :label "Name" :value "Ada" :key "field")
+             (ui:textarea "area" :value "one two three four five six seven eight nine ten" :key "area")
+             (ui:listbox (list (ui:option "One" :key "1")) :key "list")
+             (ui:table '(("Ada" 36)) (list (canvas:column "Name" #'first :name "n")
+                                           (canvas:column "Age" #'second :name "a"))
+                       :key "table")))
+
+(deftest another-scheme-is-no-new-layout
+  (multiple-value-bind (run dark layouts) (in-the-dark #'many-kinds)
+    (ok (zerop layouts))
+    (ok (equal (every-rectangle run) (every-rectangle dark)))
+    (ok (equal (picture run) (picture dark)) "the picture of a run that began in the dark")
+    (ok (core:rendered-damage run) "and it is to be drawn")
+    (let ((layouts (getf (core:rendered-counts run) :layouts)))
+      (input run :appearance :appearance :light)
+      (ok (= layouts (getf (core:rendered-counts run) :layouts)) "nor is the way back")
+      (ok (equal (picture run) (picture (start (many-kinds))))))))
+
+(deftest a-theme-with-other-sizes-in-the-dark
+  (let ((theme (canvas:derive-theme
+                canvas:*default-theme*
+                :tokens (list (canvas:make-theme-token :control :length 28 40)))))
+    (multiple-value-bind (run dark layouts) (in-the-dark #'many-kinds :theme theme)
+      (ok (= layouts 1) "is laid out anew")
+      (ok (equal (every-rectangle run) (every-rectangle dark)))
+      (ok (equal (picture run) (picture dark))))))
+
 (deftest a-choose-can-ask-for-a-width
   (let* ((program (program
                    (lambda (model)

@@ -151,14 +151,23 @@ with the size of the stage of no window: BACKEND's own may be another window's b
     (setf (backend-stage backend) stage)))
 
 (defun renew-context (backend stage)
-  "Draw STAGE with BACKEND's theme and scheme and its own scale from now on."
-  (setf (stage-context stage)
-        (make-draw-context :theme (rendered-backend-theme backend)
-                           :scheme (rendered-backend-scheme backend)
-                           :measurer (rendered-backend-measurer backend)
-                           :scale (stage-scale stage)
-                           :images (backend-images backend))
-        (stage-stale-p stage) t))
+  "Draw STAGE with BACKEND's theme and scheme and its own scale from now on. Where only colours can
+differ, what was measured and laid out stays."
+  (let* ((before (and (slot-boundp stage 'context) (stage-context stage)))
+         (theme (rendered-backend-theme backend)) (scheme (rendered-backend-scheme backend))
+         (now (if (and before
+                       (eq theme (draw-context-theme before))
+                       (= (stage-scale stage) (draw-context-scale before)))
+                  (context-in-scheme before scheme)
+                  (make-draw-context :theme theme :scheme scheme
+                                     :measurer (rendered-backend-measurer backend)
+                                     :scale (stage-scale stage)
+                                     :images (backend-images backend)))))
+    (setf (stage-context stage) now
+          (stage-stale-p stage) (if (and before
+                                         (eq (context-measures before) (context-measures now)))
+                                    (or (stage-stale-p stage) :colors)
+                                    t))))
 
 (defun count-one (backend counter)
   (incf (getf (stage-counts (backend-stage backend)) counter)))

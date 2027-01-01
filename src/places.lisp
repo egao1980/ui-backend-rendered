@@ -89,10 +89,11 @@ right to left, two values."
                   (canvas:text-layout-lines layout)))
            (vector (row 0 (length string))))))))
 
-(defun paragraph-table (context key)
+(defun paragraph-table (context key &aux (measures (context-measures context)))
   "The paragraphs measured for KEY, a width and a font: string -> PARAGRAPH."
-  (cdr (or (assoc key (context-paragraphs context) :test #'equal)
-           (first (push (cons key (make-hash-table :test 'equal)) (context-paragraphs context))))))
+  (cdr (or (assoc key (measures-paragraphs measures) :test #'equal)
+           (first (push (cons key (make-hash-table :test 'equal))
+                        (measures-paragraphs measures))))))
 
 (defun text-paragraphs (string lines-p)
   "(START . END) of each paragraph of STRING, without its line break."
@@ -106,6 +107,7 @@ right to left, two values."
 
 (defun lay-out-text (context look string width key)
   (let* ((lines-p (first key)) (table (paragraph-table context key))
+         (measures (context-measures context))
          (bounds (text-paragraphs string lines-p))
          (paragraphs
            (map 'vector
@@ -113,12 +115,12 @@ right to left, two values."
                   (let ((text (subseq string (car bound) (cdr bound))))
                     (or (gethash text table)
                         (progn
-                          (incf (context-laid-out context))
+                          (incf (measures-laid-out measures))
                           (setf (gethash text table)
                                 (lay-out-paragraph context look text width lines-p))))))
                 bounds))
          (rows 0))
-    (incf (context-laid-out context))
+    (incf (measures-laid-out measures))
     (make-places :context context :look look :width width :length (length string)
                  :paragraphs paragraphs :starts (map 'vector #'car bounds)
                  :first-rows (map 'vector (lambda (paragraph)
@@ -129,10 +131,11 @@ right to left, two values."
 
 (defun keep-texts (context strings)
   "Forget the texts laid out in CONTEXT but for STRINGS, and every paragraph none of them has."
-  (let ((before (context-texts context)) (texts (make-hash-table :test 'eq)))
-    (setf (context-texts context) texts
-          (context-paragraphs context) '()
-          (context-laid-out context) 0)
+  (let* ((measures (context-measures context))
+         (before (measures-texts measures)) (texts (make-hash-table :test 'eq)))
+    (setf (measures-texts measures) texts
+          (measures-paragraphs measures) '()
+          (measures-laid-out measures) 0)
     (dolist (string strings)
       (loop for (key . places) in (setf (gethash string texts) (gethash string before))
             for table = (paragraph-table context key)
@@ -141,16 +144,16 @@ right to left, two values."
 
 (defun text-places (context look string width &key lines-p)
   "The PLACES of STRING wrapped at WIDTH, NIL for not at all. Without LINES-P it is one line, line
-breaks and all."
-  (let ((key (list lines-p width (text-font context look))))
-    (cdr (or (assoc key (gethash string (context-texts context)) :test #'equal)
+breaks and all. Made in one scheme they serve in the other: nothing reads a colour in them."
+  (let ((key (list lines-p width (text-font context look))) (measures (context-measures context)))
+    (cdr (or (assoc key (gethash string (measures-texts measures)) :test #'equal)
              (let ((new (progn
                           ;; a run forgets in SETTLE; this is for a context with no run
-                          (when (> (context-laid-out context) +most-paragraphs+)
+                          (when (> (measures-laid-out measures) +most-paragraphs+)
                             (keep-texts context '()))
                           (cons key (lay-out-text context look string width key))))
-                   (others (gethash string (context-texts context))))
-               (setf (gethash string (context-texts context))
+                   (others (gethash string (measures-texts measures))))
+               (setf (gethash string (measures-texts measures))
                      (cons new (subseq others 0 (min (length others) (1- +kept-measures+)))))
                new)))))
 

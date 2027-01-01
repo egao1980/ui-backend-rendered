@@ -54,10 +54,11 @@ one when the host shows one window.")
    (window :initform nil :accessor stage-window :documentation "The native of the one shown.")
    (tree :initform nil :accessor stage-tree :documentation "The layout tree.")
    (tree-key :initform nil :accessor stage-tree-key
-             :documentation "What TREE cannot outlive: the window and the draw context.")
+             :documentation "What TREE cannot outlive: the window and the MEASURES.")
    (form :initform nil :accessor stage-form
          :documentation "The boxes and the size TREE laid out last, by what they say.")
-   (stale :initform t :accessor stage-stale-p :documentation "True when boxes may differ.")
+   (stale :initform t :accessor stage-stale-p
+          :documentation "True when boxes may differ; :COLORS when only what is drawn does.")
    (capture :initform nil :accessor stage-capture-p
             :documentation "True for a copy that a capture is drawn from: it reports nothing.")
    ;; the picture
