@@ -225,13 +225,22 @@ each action is asked of a run of its own, that START makes and that has the same
 ;;; ---- a request that never ends (L4) ----
 
 (deftest a-request-that-is-a-circle
-  (let ((run (start (window-of (ui:button "B" :key "x")))) (circle (list :action :click)))
+  ;; the run belongs to the thread that starts it, so all of it is in the one that is
+  ;; waited for
+  (let ((circle (list :action :click)))
     (setf (cddr circle) circle)
-    (tree run)
-    (ok (eq (handler-case (bt:with-timeout (5) (core:rendered-accessibility-act run circle))
-              (type-error () :refused)
-              (bt:timeout () :never))
-            :refused))))
+    (let ((thread (threads:make-thread
+                   (lambda ()
+                     (let ((run (start (window-of (ui:button "B" :key "x")))))
+                       (tree run)
+                       (handler-case (core:rendered-accessibility-act run circle)
+                         (type-error () :refused))))
+                   :name "a request that is a circle")))
+      (ok (eq (handler-case (threads:join-thread thread :timeout 20)
+                (threads:join-timeout ()
+                  (threads:destroy-thread thread)
+                  :never))
+              :refused)))))
 
 ;;; ---- numbers no double holds (M5) ----
 

@@ -254,11 +254,11 @@ the one that is meant now."
   (ui:ui-run-enqueue-call (backend-run backend) thunk))
 
 (defmethod ui:backend-ui-thread-p ((backend rendered-backend))
-  ;; bordeaux-threads wraps a native thread, and the run may hold either
-  (flet ((native (thread)
-           (if (typep thread 'bt:thread) (bt:thread-native-thread thread) thread)))
-    (let ((run (backend-run backend)))
-      (and run (eq (native (bt:current-thread)) (native (ui:ui-run-ui-thread run)))))))
+  ;; the run knows its thread, also when another one has taken it over
+  (let ((run (backend-run backend)))
+    (and run
+         (handler-case (progn (ui:check-ui-thread run 'ui:backend-ui-thread-p) t)
+           (ui:ui-wrong-thread () nil)))))
 
 ;;; ---- the ops: they change the tree and compute nothing ----
 

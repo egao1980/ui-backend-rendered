@@ -1,5 +1,5 @@
 (defsystem "ui-backend-rendered"
-  :version "0.1.2"
+  :version "0.1.3"
   :description "Drawn widgets for ui-protocol: node, state and rectangle to a canvas-protocol draw list; layout, rules, focus and input. Opens no window and touches no GPU; its only native library is ICU, through cl-stack-unicode"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -12,8 +12,7 @@
                ;; brings optimize-protocol and optimize-backend-cassowary
                (:version "ui-layout" "0.4.0")
                (:version "logic-protocol" "0.10.0")
-               (:version "logic-backend-datalog" "0.8.1")
-               (:version "bordeaux-threads" "0.9.4"))
+               (:version "logic-backend-datalog" "0.8.1"))
   :pathname "src"
   :serial t
   :components ((:file "package")
@@ -85,7 +84,7 @@
                "cffi"
                ;; the second host's renderer
                (:version "canvas-backend-svg" "0.7.0")
-               (:version "bordeaux-threads" "0.9.4")
+               (:version "concurrency-protocol" "0.5.0")
                (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"

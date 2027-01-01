@@ -6,4 +6,4 @@
                     (#:gallery #:stack-ui-gallery)
                     (#:canvas #:canvas-protocol)
                     (#:logic #:logic-protocol)
-                    (#:bt #:bordeaux-threads-2)))
+                    (#:threads #:concurrency-protocol)))

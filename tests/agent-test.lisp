@@ -270,8 +270,8 @@ same report, same messages, same native tree."
      ('core:rendered-layout-report #'core:rendered-layout-report)
      ('core:rendered-snapshot #'core:rendered-snapshot))
   (let* ((run (start (surfaces)))
-         (outcome (bt:join-thread
-                   (bt:make-thread
+         (outcome (threads:join-thread
+                   (threads:make-thread
                     (lambda ()
                       (handler-case (progn (funcall call run) :returned)
                         (ui:ui-wrong-thread (c) (ui:ui-error-operation c))))
